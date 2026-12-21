@@ -45,7 +45,7 @@ belong in this repository.
 ```bash
 cd app && cargo fmt --all && cargo test --workspace && cargo clippy --workspace && cd ..
 uvx ruff@0.14.0 check && uvx ruff@0.14.0 format         # Python lint and formatting (settings in ruff.toml)
-uv run --no-project --python 3.11 --with-requirements tests/requirements.txt python -m pytest -q tests
+uv run --no-project --python 3.12 --with-requirements tests/requirements.txt python -m pytest -q tests
 ```
 
 The Python tests in `tests/` need no GPU; add one when you change code in `lib/` or a module

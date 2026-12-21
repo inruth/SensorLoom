@@ -1,5 +1,5 @@
 # Python test dependencies (CPU only):
-#   uv run --no-project --python 3.11 --with-requirements tests/requirements.txt python -m pytest -q tests
+#   uv run --no-project --python 3.12 --with-requirements tests/requirements.txt python -m pytest -q tests
 pytest==9.2.0
 numpy==2.4.6
 pycolmap==4.2.1

@@ -28,7 +28,7 @@ jobs:
         run: uvx ruff@0.14.0 check && uvx ruff@0.14.0 format --check
 
       - name: Python tests
-        run: uv run --no-project --python 3.11 --with-requirements tests/requirements.txt python -m pytest -q tests
+        run: uv run --no-project --python 3.12 --with-requirements tests/requirements.txt python -m pytest -q tests
 
   build:
     runs-on: ubuntu-latest
