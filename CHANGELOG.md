@@ -3,7 +3,7 @@
 Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on the
 [Releases](https://github.com/inruth/sensorloom/releases) page.
 
-## Unreleased
+## 0.7.0 (2026-12-21)
 
 - **Sensor rigs without code.** A rig file (`.toml`) lists a rig's LiDAR, cameras (pinhole,
   fisheye, 360) and IMU, their topics and calibration, or takes them from the recording's
@@ -14,6 +14,10 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
 - `./setup.sh --rig`: the rig environment. It reads ROS 1 and ROS 2 bags with rosbags, so no
   ROS install is needed.
 - New data type `rig_file`.
+- Sensorloom Studio: inputs of type `rig_file` get a **rigs** menu (`local/rigs`, `rigs/examples`)
+  and their file dialog opens there; the **data/in** menu also lists recordings one folder down
+  (`data/in/<dataset>/<recording>`). `LOOM_STUDIO_LOAD=<run dir>` opens New run with a run's
+  settings.
 
 ## 0.6.0 (2026-12-18)
 

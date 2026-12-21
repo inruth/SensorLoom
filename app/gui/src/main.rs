@@ -62,6 +62,16 @@ fn main() -> eframe::Result {
                 st.runs.select(PathBuf::from(d));
                 st.tab = Tab::Runs;
             }
+            if let (Ok(d), Some(sh)) = (std::env::var("LOOM_STUDIO_LOAD"), st.shared.as_mut()) {
+                // the New run form filled with a past run's settings, as "Load into New run" does
+                let rec = std::fs::read_to_string(PathBuf::from(&d).join("run.json")).ok().and_then(|t| serde_json::from_str(&t).ok());
+                if let Some(rec) = rec {
+                    let mut req = runs_view::request_from_record(&sh.root, &rec, false);
+                    req.name = None;
+                    st.new_run.load_request(sh, req);
+                    st.tab = Tab::NewRun;
+                }
+            }
             Ok(Box::new(st))
         }),
     )
@@ -117,7 +127,7 @@ struct Studio {
 impl Studio {
     /// LOOM_STUDIO_SCREENSHOT=<file.ppm>: write the window to a PPM after LOOM_STUDIO_SCREENSHOT_FRAME
     /// frames (default 20) and quit; LOOM_STUDIO_TAB=new|setup|runs picks the tab, LOOM_STUDIO_RUN=<run dir>
-    /// opens that run
+    /// opens that run, LOOM_STUDIO_LOAD=<run dir> fills New run with its settings
     /// (docs and checks without a desktop screenshot tool).
     fn screenshot(&mut self, ctx: &eframe::egui::Context) {
         use eframe::egui;

@@ -5,8 +5,8 @@ authors:
   - alias: inruth
 license: MIT
 repository-code: "https://github.com/inruth/sensorloom"
-version: "0.6.0"
-date-released: "2026-12-18"
+version: "0.7.0"
+date-released: "2026-12-21"
 keywords:
   - gaussian splatting
   - 3dgs

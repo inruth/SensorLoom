@@ -50,6 +50,8 @@ pub struct NewRun {
     /// the profile is the one the GPU gets (not picked by hand), so follow the GPU when it is detected
     profile_from_gpu: bool,
     data_in: Vec<String>,
+    /// rig files in local/rigs and rigs/examples (repo-relative)
+    rig_files: Vec<String>,
     /// an open file or folder dialog for one input
     picking: Option<crate::pick::Picking>,
     children: Vec<(String, Child, PathBuf)>,
@@ -173,6 +175,7 @@ impl NewRun {
             }
         }
         self.data_in = list_data_in(&sh.root);
+        self.rig_files = list_rig_files(&sh.root);
         self.dirty = true;
     }
 
@@ -480,18 +483,33 @@ impl NewRun {
                             want_pick = Some((name.clone(), folder, format!("{name}: {}", spec.help)));
                         }
                     }
-                    ui.menu_button("data/in", |ui| {
-                        if self.data_in.is_empty() {
-                            ui.label("data/in is empty");
-                        }
-                        for f in &self.data_in {
-                            if ui.button(f).clicked() {
-                                *v = format!("data/in/{f}");
-                                changed = true;
-                                ui.close();
+                    if spec.kind.trim_end_matches('?') == "rig_file" {
+                        ui.menu_button("rigs", |ui| {
+                            if self.rig_files.is_empty() {
+                                ui.label("no rig files in local/rigs or rigs/examples (docs/RIGS.md)");
                             }
-                        }
-                    });
+                            for f in &self.rig_files {
+                                if ui.button(f).clicked() {
+                                    *v = f.clone();
+                                    changed = true;
+                                    ui.close();
+                                }
+                            }
+                        });
+                    } else {
+                        ui.menu_button("data/in", |ui| {
+                            if self.data_in.is_empty() {
+                                ui.label("data/in is empty");
+                            }
+                            for f in &self.data_in {
+                                if ui.button(f).clicked() {
+                                    *v = format!("data/in/{f}");
+                                    changed = true;
+                                    ui.close();
+                                }
+                            }
+                        });
+                    }
                 });
                 let t = v.trim();
                 if t.is_empty() {
@@ -506,10 +524,15 @@ impl NewRun {
         });
         if let Some((key, folder, title)) = want_pick {
             let cur = self.inputs.get(&key).map(|v| v.trim()).filter(|v| !v.is_empty()).map(|v| sh.root.join(loom_core::util::expand_user(v)));
-            let start = cur
-                .and_then(|p| if p.is_dir() { Some(p) } else { p.parent().map(Path::to_path_buf) })
-                .filter(|p| p.is_dir())
-                .unwrap_or_else(|| sh.root.join("data/in"));
+            let rig = pl.inputs.get(&key).is_some_and(|s| s.kind.trim_end_matches('?') == "rig_file");
+            let fallback = if !rig {
+                sh.root.join("data/in")
+            } else if sh.root.join("local/rigs").is_dir() {
+                sh.root.join("local/rigs")
+            } else {
+                sh.root.join("rigs/examples")
+            };
+            let start = cur.and_then(|p| if p.is_dir() { Some(p) } else { p.parent().map(Path::to_path_buf) }).filter(|p| p.is_dir()).unwrap_or(fallback);
             self.picking = crate::pick::start(ui.ctx(), &key, folder, &title, &start);
         }
 
@@ -796,12 +819,48 @@ fn auto_name(pl: &Pipeline) -> String {
     format!("{}_{}", pl.stem(), chrono::Local::now().format("%Y%m%d_%H%M%S"))
 }
 
+/// Entries of data/in, plus recordings one folder down (data/in/<dataset>/<recording>).
 fn list_data_in(root: &Path) -> Vec<String> {
-    let mut v: Vec<String> = std::fs::read_dir(root.join("data/in"))
-        .map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with('.')).collect())
-        .unwrap_or_default();
+    let names = |d: &Path| -> Vec<String> {
+        std::fs::read_dir(d)
+            .map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with('.')).collect())
+            .unwrap_or_default()
+    };
+    let base = root.join("data/in");
+    let mut v = Vec::new();
+    for n in names(&base) {
+        let p = base.join(&n);
+        if p.is_dir() && loom_core::kinds::check("ros2bag", &p.to_string_lossy()).is_some() {
+            v.extend(names(&p).into_iter().filter(|c| loom_core::kinds::check("ros2bag", &p.join(c).to_string_lossy()).is_none()).map(|c| format!("{n}/{c}")));
+        }
+        v.push(n);
+    }
     v.sort();
     v
+}
+
+/// Rig files: local/rigs/**.toml first (yours), then rigs/examples/*.toml.
+fn list_rig_files(root: &Path) -> Vec<String> {
+    let mut v = Vec::new();
+    for d in ["local/rigs", "rigs/examples"] {
+        let mut found: Vec<String> = walk_toml(&root.join(d)).into_iter().filter_map(|p| p.strip_prefix(root).ok().map(|r| r.display().to_string())).collect();
+        found.sort();
+        v.extend(found);
+    }
+    v
+}
+
+fn walk_toml(d: &Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            out.extend(walk_toml(&p));
+        } else if p.extension().is_some_and(|x| x == "toml") && loom_core::kinds::check("rig_file", &p.to_string_lossy()).is_none() {
+            out.push(p);
+        }
+    }
+    out
 }
 
 /// Start `loom-cli` with `req` as a detached process (own session) logging to `<run>/runner.log`.
