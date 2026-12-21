@@ -22,7 +22,7 @@ ROOT="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 TORCH="torch==2.14.1 torchvision==0.29.1"
 TORCH_INDEX="https://download.pytorch.org/whl/cu130"
 GS_PACKAGES="gsplat==1.5.3 torchmetrics==1.8.2 pycolmap numpy scipy opencv-python pillow plyfile tqdm joblib ninja setuptools wheel"
-RIG_PACKAGES="rosbags==0.11.11 rko-lio==0.4.3 kiss-icp==1.3.0 numpy scipy opencv-python-headless pillow"
+RIG_PACKAGES="rosbags==0.11.11 rko-lio==0.4.3 kiss-icp==1.3.0 av==19.1.0 numpy scipy opencv-python-headless pillow"
 GRUT_REPO="https://github.com/nv-tlabs/3dgrut.git"
 GRUT_COMMIT="dfd3d54"
 

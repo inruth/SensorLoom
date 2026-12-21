@@ -13,7 +13,7 @@ bin/loom pipeline pipelines/rig_to_splat.toml \
 or in Sensorloom Studio: New run, From *Sensor rig recording (rig file)*.
 
 Recordings: ROS 2 bags (mcap or sqlite3) and ROS 1 bags. Sensors: 3D LiDAR (required), cameras
-(pinhole, fisheye or 360), IMU. A worked example is `rigs/examples/smapper-light.toml`.
+(pinhole, fisheye or 360; image topics or H.264 / H.265 video streams), IMU. A worked example is `rigs/examples/smapper-light.toml`.
 
 ## Adding a rig in the app
 
@@ -59,7 +59,7 @@ extrinsic = { from = "tf_static" }
 [[sensor]]
 id = "front"
 type = "camera"
-topic = "/front/image_raw/compressed" # sensor_msgs/Image or CompressedImage
+topic = "/front/image_raw/compressed" # sensor_msgs/Image, CompressedImage, or a foxglove CompressedVideo stream
 model = "pinhole"                    # pinhole | fisheye | equirect (360)
 intrinsics = "camera_info"           # or { fx = ..., fy = ..., cx = ..., cy = ..., dist = [k1, k2, p1, p2, k3] }
 extrinsic = { xyz = [0.10, 0.0, -0.05], rpy_deg = [-90, 0, -90] }
@@ -75,10 +75,17 @@ mask = "masks/front.png"             # optional: white = keep, black = rig parts
 | `frame` | optional: the sensor's frame name, if the messages' `frame_id` is not the one in `/tf_static` |
 | `extrinsic` | where the sensor is on the rig, relative to the base sensor: `{ from = "tf_static" }` (default) reads it from the recording; `{ xyz, rpy_deg }` gives it (metres; roll, pitch, yaw in degrees, applied x then y then z) |
 | `model` | cameras: `pinhole`, `fisheye` (equidistant) or `equirect` (360, 2:1) |
+| `axes` | cameras: `optical` (default: x right, y down, z forward) or `ros` (x forward, y left, z up), the axes the `extrinsic` refers to |
+| `accel_scale` | IMUs: multiplies the acceleration; `9.80665` for an IMU that reports g instead of m/s² (Livox and others) |
 | `intrinsics` | cameras: `"camera_info"` (default, from the recording; the topic next to the image topic is found by itself, or set `camera_info_topic`) or the numbers; not needed for `equirect` |
 
-**Camera frames** use the optical convention, as ROS camera topics do: x right, y down,
-z forward. For a 360 camera, z is the centre of the panorama.
+**Camera frames** use the optical convention by default, as ROS camera topics do: x right, y
+down, z forward. For a 360 camera, z is the centre of the panorama. Many 360 cameras publish
+in ROS body axes instead (x = centre of the panorama, y left, z up): set `axes = "ros"`, and
+give the `extrinsic` in those axes.
+
+**Video topics** (`foxglove_msgs/CompressedVideo`, one encoded frame per message, as Foxglove and
+many camera drivers record) are decoded in order; each picture gets its message's time.
 
 **Extrinsic** means: the transform that takes a point measured by this sensor into the base
 sensor's frame. `/tf_static` already stores it this way (parent = towards the base).

@@ -16,7 +16,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.environ['LOOM_ROOT'], 'lib'))
 import loom  # noqa: E402
-from rigfile import Trajectory, image, inv, load_resolved, messages, open_bag, pinhole_views, read_ply, remap, sensors_of, write_colmap, write_ply  # noqa: E402
+from rigfile import Trajectory, camera_frames, inv, load_resolved, open_bag, pinhole_views, read_ply, remap, sensors_of, write_colmap, write_ply  # noqa: E402
 
 E = os.environ
 OUT = E['LOOM_OUT']
@@ -81,22 +81,32 @@ try:
             cid = len(cams) + 1
             cams[cid] = (size[0], size[1], K[0, 0], K[1, 1], K[0, 2], K[1, 2])
             plans[k] = (suffix, K, size, m1, m2, T_cam_view, cid, None if mask is None else remap(mask, m1, m2, size, nearest=True))
-        last, kept = None, 0
-        for n, (t, msg) in enumerate(messages(reader, s['topic']), 1):
-            loom.progress(n, s['messages'], 'frames')
-            t = t + s['time_offset_s']
-            if t > traj.t[-1] + 1.0:  # past the end of the trajectory (a shortened test run)
-                break
+        state = {'last': None}
+
+        def keep(t_raw, s=s, state=state):
+            """Kept when the camera moved frame_every_m or turned frame_every_deg since the last kept frame."""
+            t = t_raw + s['time_offset_s']
             if not traj.covers(t):
-                continue
+                return False
             Twc0 = traj.poses(t)[0] @ s['T_base_sensor']
+            last = state['last']
             if last is not None:
                 moved = np.linalg.norm(Twc0[:3, 3] - last[:3, 3])
                 turned = math.degrees(math.acos(np.clip((np.trace(last[:3, :3].T @ Twc0[:3, :3]) - 1) / 2, -1, 1)))
                 if moved < EVERY_M and turned < EVERY_DEG:
-                    continue
-            last = Twc0
-            frame = image(msg, s['msgtype'])
+                    return False
+            state['last'] = Twc0
+            return True
+
+        kept = 0
+        for n, (t, frame) in enumerate(camera_frames(reader, s['topic'], s['msgtype'], want=keep), 1):
+            loom.progress(n, s['messages'], 'frames')
+            t = t + s['time_offset_s']
+            if t > traj.t[-1] + 1.0:  # past the end of the trajectory (a shortened test run)
+                break
+            if frame is None:
+                continue
+            Twc0 = state['last']
             for suffix, K, size, m1, m2, T_cam_view, cid, vmask in plans:
                 n_img += 1
                 name = f'{s["id"]}{"_" + suffix if suffix else ""}/{n_img:05d}.jpg'

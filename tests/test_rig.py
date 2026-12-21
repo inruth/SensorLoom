@@ -249,3 +249,75 @@ def test_scan_suggests_the_sensors(tmp_path):
     assert got['lidar']['frame'] == 'lidar_link'
     assert got['camera']['camera_info_topic'] == '/cam/camera_info' and got['camera']['model'] == 'pinhole'
     assert (got['camera']['width'], got['camera']['height']) == (640, 480)
+
+
+FOXGLOVE_VIDEO = """builtin_interfaces/Time timestamp
+string frame_id
+uint8[] data
+string format
+"""
+
+
+def write_video_bag(path, n=12, w=128, h=64):
+    """A recording with one H.264 CompressedVideo topic (foxglove_msgs), frames getting brighter."""
+    import av
+    from rosbags.rosbag2 import StoragePlugin, Writer
+    from rosbags.typesys import Stores, get_typestore, get_types_from_msg
+
+    ts = get_typestore(Stores.ROS2_JAZZY)
+    ts.register(get_types_from_msg(FOXGLOVE_VIDEO, 'foxglove_msgs/msg/CompressedVideo'))
+    M = ts.types
+    enc = av.CodecContext.create('libx264', 'w')
+    enc.width, enc.height, enc.pix_fmt = w, h, 'yuv420p'
+    enc.options = {'tune': 'zerolatency', 'bf': '0'}
+    packets = []
+    for k in range(n):
+        f = av.VideoFrame.from_ndarray(np.full((h, w, 3), 20 * k, np.uint8), format='bgr24')
+        packets += [bytes(p) for p in enc.encode(f)]
+    packets += [bytes(p) for p in enc.encode(None)]
+    with Writer(path, version=8, storage_plugin=StoragePlugin.MCAP) as wr:
+        c = wr.add_connection('/cam360/video', 'foxglove_msgs/msg/CompressedVideo', typestore=ts)
+        for k, data in enumerate(packets):
+            t = 50 + k * 0.1
+            msg = M['foxglove_msgs/msg/CompressedVideo'](
+                timestamp=M['builtin_interfaces/msg/Time'](sec=int(t), nanosec=int(round((t % 1) * 1e9))),
+                frame_id='cam360',
+                data=np.frombuffer(data, np.uint8),
+                format='h264',
+            )
+            wr.write(c, int(t * 1e9), ts.serialize_cdr(msg, 'foxglove_msgs/msg/CompressedVideo'))
+    return len(packets)
+
+
+def test_video_topic_frames(tmp_path):
+    n = write_video_bag(tmp_path / 'bag')
+    r = rf.open_bag(str(tmp_path / 'bag'))
+    frames = list(rf.camera_frames(r, '/cam360/video', rf.VIDEO_MSG))
+    assert len(frames) == n == 12
+    assert [round(t, 3) for t, _ in frames[:3]] == [50.0, 50.1, 50.2]  # each picture keeps its packet's time
+    means = [img.mean() for _, img in frames]
+    assert frames[0][1].shape == (64, 128, 3) and means == sorted(means) and means[-1] - means[0] > 150
+    skipped = list(rf.camera_frames(r, '/cam360/video', rf.VIDEO_MSG, want=lambda t: t > 50.95))
+    assert sum(img is not None for _, img in skipped) == 2
+    assert rf.frame_id(next(rf.messages(r, '/cam360/video'))[1]) == 'cam360'
+
+
+def test_imu_scale_and_camera_axes(tmp_path):
+    import copy
+
+    bag = tmp_path / 'bag'
+    write_bag(bag)
+    r = copy.deepcopy(RIG)
+    r['sensor'][1]['accel_scale'] = 9.80665
+    r['sensor'][2]['axes'] = 'ros'
+    r['sensor'][2]['extrinsic'] = {'xyz': [0.1, 0, -0.2], 'rpy_deg': [0, 0, 0]}  # camera looking along the LiDAR's x
+    rj = rf.resolve(r, str(bag), log=lambda *a: None)
+    s = {x['id']: x for x in rj['sensors']}
+    assert s['imu']['accel_scale'] == pytest.approx(9.80665)
+    T = np.array(s['cam']['T_base_sensor'])
+    assert np.allclose(T[:3, :3] @ [0, 0, 1], [1, 0, 0])  # optical forward = the LiDAR's x
+    assert np.allclose(T[:3, :3] @ [0, 1, 0], [0, 0, -1])  # optical down = the LiDAR's -z
+    r['sensor'][1]['accel_scale'] = 0
+    r['sensor'][2]['axes'] = 'flu'
+    errs = rf.check_rig(r)
+    assert any('accel_scale' in e for e in errs) and any('axes must be' in e for e in errs)

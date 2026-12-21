@@ -19,7 +19,7 @@ use std::sync::mpsc::{channel, Receiver};
 const MODELS: [&str; 3] = ["pinhole", "fisheye", "equirect"];
 const LIDAR: &str = "sensor_msgs/msg/PointCloud2";
 const IMU: &str = "sensor_msgs/msg/Imu";
-const IMAGES: [&str; 2] = ["sensor_msgs/msg/Image", "sensor_msgs/msg/CompressedImage"];
+const IMAGES: [&str; 3] = ["sensor_msgs/msg/Image", "sensor_msgs/msg/CompressedImage", "foxglove_msgs/msg/CompressedVideo"];
 
 #[derive(Clone)]
 struct Sensor {
@@ -36,6 +36,10 @@ struct Sensor {
     xyz_rpy: [String; 6],
     /// use the typed extrinsic even if /tf_static has one
     manual: bool,
+    /// IMU: acceleration reported in g (Livox and others), scaled by 9.80665
+    accel_g: bool,
+    /// camera frame axes: optical (x right, y down, z forward) or ros (x forward, y left, z up)
+    axes: String,
 }
 
 #[derive(Default)]
@@ -182,6 +186,8 @@ fn sensor_from(v: &J, on: bool) -> Sensor {
         k: Default::default(),
         xyz_rpy: ["0", "0", "0", "0", "0", "0"].map(String::from),
         manual: false,
+        accel_g: false,
+        axes: "optical".into(),
     }
 }
 
@@ -377,6 +383,9 @@ impl RigsView {
                                 }
                             });
                         }
+                    } else if x.kind == "imu" {
+                        ui.checkbox(&mut x.accel_g, "reports g")
+                            .on_hover_text("Tick if the IMU's acceleration is in g, not m/s² (Livox and some others): it is scaled by 9.80665");
                     } else {
                         ui.label("—");
                     }
@@ -388,14 +397,28 @@ impl RigsView {
                         let in_tf = linked.contains(&x.frame);
                         if in_tf && !x.manual {
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new("✔ from /tf_static").color(GREEN));
+                                if x.frame == base_frame {
+                                    ui.label(RichText::new("same frame as the LiDAR (no offset)").color(GREEN))
+                                        .on_hover_text("The recording says this sensor sits in the LiDAR's frame. If its axes are turned (e.g. an IMU mounted differently), type the rotation in.");
+                                } else {
+                                    ui.label(RichText::new("✔ from /tf_static").color(GREEN));
+                                }
                                 if ui.small_button("type it in").clicked() {
                                     x.manual = true;
                                 }
                             });
                         } else {
                             if !in_tf {
-                                ui.label(RichText::new(format!("not in /tf_static ({} → {})", base_frame, x.frame)).color(ORANGE));
+                                ui.label(RichText::new(format!("not in /tf_static (from {} to {})", base_frame, x.frame)).color(ORANGE));
+                            }
+                            if x.kind == "camera" {
+                                egui::ComboBox::from_id_salt(format!("axes-{}", x.topic))
+                                    .width(170.0)
+                                    .selected_text(if x.axes == "ros" { "axes: x forward, z up" } else { "axes: z forward, y down" })
+                                    .show_ui(ui, |ui| {
+                                        ui.selectable_value(&mut x.axes, "optical".to_string(), "axes: z forward, y down (camera optical frame)");
+                                        ui.selectable_value(&mut x.axes, "ros".to_string(), "axes: x forward, y left, z up (ROS body frame)");
+                                    });
                             }
                             ui.horizontal(|ui| {
                                 for (v, h) in x.xyz_rpy.iter_mut().zip(["x m", "y m", "z m", "roll°", "pitch°", "yaw°"]) {
@@ -540,6 +563,9 @@ impl RigsView {
             if x.kind == "lidar" {
                 t += "min_range = 0.5\nmax_range = 80.0\n";
             }
+            if x.kind == "imu" && x.accel_g {
+                t += "accel_scale = 9.80665                  # the IMU reports g\n";
+            }
             if x.kind == "camera" {
                 t += &format!("model = {}\n", q(&x.model));
                 if x.model != "equirect" {
@@ -553,6 +579,9 @@ impl RigsView {
             }
             if !(x.kind == "lidar" && x.frame == base_frame) {
                 if x.manual || !linked.contains(&x.frame) {
+                    if x.kind == "camera" && x.axes == "ros" {
+                        t += "axes = \"ros\"                           # x forward, y left, z up\n";
+                    }
                     let v: Vec<&str> = x.xyz_rpy.iter().map(|v| v.trim()).collect();
                     t += &format!("extrinsic = {{ xyz = [{}, {}, {}], rpy_deg = [{}, {}, {}] }}\n", v[0], v[1], v[2], v[3], v[4], v[5]);
                 } else {

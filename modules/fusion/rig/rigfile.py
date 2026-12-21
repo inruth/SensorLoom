@@ -19,9 +19,14 @@ from scipy.spatial.transform import Rotation, Slerp
 
 SENSOR_TYPES = ('lidar', 'camera', 'imu')
 CAMERA_MODELS = ('pinhole', 'fisheye', 'equirect')
+# camera frame axes: optical = x right, y down, z forward (ROS camera topics); ros = x forward, y left, z up
+CAMERA_AXES = ('optical', 'ros')
+R_ROS_OPTICAL = np.array([[0.0, 0.0, 1.0], [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]])  # optical axes in a ros (body) frame
 LIDAR_MSG = 'sensor_msgs/msg/PointCloud2'
 IMU_MSG = 'sensor_msgs/msg/Imu'
 IMAGE_MSGS = ('sensor_msgs/msg/Image', 'sensor_msgs/msg/CompressedImage')
+VIDEO_MSG = 'foxglove_msgs/msg/CompressedVideo'  # an H.264 / H.265 / AV1 / VP9 stream, one packet per message
+CAMERA_MSGS = IMAGE_MSGS + (VIDEO_MSG,)
 INFO_MSG = 'sensor_msgs/msg/CameraInfo'
 TF_MSG = 'tf2_msgs/msg/TFMessage'
 
@@ -71,7 +76,11 @@ def check_rig(rig):
         for key in ('xyz', 'rpy_deg'):
             if key in ext and (len(ext[key]) != 3 or not all(isinstance(v, (int, float)) for v in ext[key])):
                 err.append(f'{name}: extrinsic.{key} needs three numbers')
+        if s.get('type') == 'imu' and not (isinstance(s.get('accel_scale', 1.0), (int, float)) and s.get('accel_scale', 1.0) > 0):
+            err.append(f'{name}: accel_scale must be a positive number (9.81 for an IMU that reports g)')
         if s.get('type') == 'camera':
+            if s.get('axes', 'optical') not in CAMERA_AXES:
+                err.append(f'{name}: axes must be one of {", ".join(CAMERA_AXES)}')
             if s.get('model', 'pinhole') not in CAMERA_MODELS:
                 err.append(f'{name}: model must be one of {", ".join(CAMERA_MODELS)}')
             intr = s.get('intrinsics', 'camera_info')
@@ -221,9 +230,53 @@ def messages(reader, topic, limit=None):
 
 def stamp(msg, msgtype=''):
     h = getattr(msg, 'header', None)
-    if h is None:
-        return None
-    return h.stamp.sec + h.stamp.nanosec * 1e-9
+    s = h.stamp if h is not None else getattr(msg, 'timestamp', None)  # foxglove messages: timestamp, no header
+    return None if s is None else s.sec + s.nanosec * 1e-9
+
+
+def frame_id(msg):
+    h = getattr(msg, 'header', None)
+    return (h.frame_id if h is not None else getattr(msg, 'frame_id', '')).lstrip('/')
+
+
+def camera_frames(reader, topic, msgtype, want=None):
+    """(time_s, BGR image or None) for every frame of a camera topic, in order.
+
+    Image and CompressedImage topics: one frame per message. Video topics (CompressedVideo):
+    the stream is decoded in order, as a video needs, and each picture gets the time of the
+    packet it came from. `want(t)` says whether the caller needs the picture; for the others
+    None is yielded and the conversion skipped."""
+    if msgtype != VIDEO_MSG:
+        for t, msg in messages(reader, topic):
+            yield t, (image(msg, msgtype) if want is None or want(t) else None)
+        return
+    import av
+
+    codec, pending = None, []
+
+    def out(frames):
+        for f in frames:
+            t = pending.pop(0) if pending else None
+            if t is not None:
+                yield t, (f.to_ndarray(format='bgr24') if want is None or want(t) else None)
+
+    for t, msg in messages(reader, topic):
+        if codec is None:
+            fmt = {'h264': 'h264', 'h265': 'hevc', 'hevc': 'hevc', 'av1': 'av1', 'vp9': 'vp9'}.get(msg.format.lower())
+            if fmt is None:
+                raise RigError(f'{topic}: video format {msg.format!r} is not supported (h264, h265, av1, vp9)')
+            codec = av.CodecContext.create(fmt, 'r')
+        pending.append(t)  # one message = one frame (foxglove CompressedVideo), so no stream parser
+        yield from out(codec.decode(av.Packet(bytes(msg.data))))
+    if codec is not None:
+        yield from out(codec.decode(None))  # the frames still inside the decoder
+
+
+def first_image(reader, topic, msgtype):
+    """The first picture of a camera topic (BGR), or None."""
+    for _, img in camera_frames(reader, topic, msgtype):
+        return img
+    return None
 
 
 FIELD_DT = {1: 'i1', 2: 'u1', 3: '<i2', 4: '<u2', 5: '<i4', 6: '<u4', 7: '<f4', 8: '<f8'}
@@ -316,7 +369,7 @@ def resolve(rig, bag_path, log=print):
     try:
         tp = topics(reader)
         problems = []
-        want = {'lidar': (LIDAR_MSG,), 'imu': (IMU_MSG,), 'camera': IMAGE_MSGS}
+        want = {'lidar': (LIDAR_MSG,), 'imu': (IMU_MSG,), 'camera': CAMERA_MSGS}
         for s in rig['sensor']:
             if s['topic'] not in tp:
                 problems.append(f'{s["id"]}: topic {s["topic"]} is not in the recording')
@@ -343,11 +396,11 @@ def resolve(rig, bag_path, log=print):
             _, msg = next(messages(reader, s['topic'], limit=1))
             first[s['id']] = msg
         base = next(s for s in rig['sensor'] if s['id'] == out['base'])
-        base_frame = base.get('frame') or first[base['id']].header.frame_id.lstrip('/')
+        base_frame = base.get('frame') or frame_id(first[base['id']])
         conns = {c.topic: c for c in reader.connections}
         span = (reader.start_time * 1e-9, reader.end_time * 1e-9)
         for s in rig['sensor']:
-            frame = s.get('frame') or first[s['id']].header.frame_id.lstrip('/')
+            frame = s.get('frame') or frame_id(first[s['id']])
             ext = s.get('extrinsic', {'from': 'tf_static'})
             if s['id'] == out['base']:
                 T, how = np.eye(4), 'base'
@@ -375,13 +428,18 @@ def resolve(rig, bag_path, log=print):
                 'extrinsic_from': how,
                 'time_offset_s': float(s.get('time_offset_s', 0.0)),
             }
+            if s['type'] == 'imu':
+                r['accel_scale'] = float(s.get('accel_scale', 1.0))
+            if s['type'] == 'camera' and s.get('axes', 'optical') == 'ros':
+                r['T_base_sensor'] = (T @ mat(R_ROS_OPTICAL)).tolist()  # everything after works in optical axes
+                r['axes'] = 'ros'
             if s['type'] == 'lidar':
                 r['min_range'] = float(s.get('min_range', 0.5))
                 r['max_range'] = float(s.get('max_range', 80.0))
                 r['fields'] = [f.name for f in first[s['id']].fields]
                 r['time_field'] = next((x for x in TIME_FIELDS if x in r['fields']), None)
             if s['type'] == 'camera':
-                r.update(camera(s, tp, reader, first[s['id']], conns[s['topic']].msgtype, log))
+                r.update(camera(s, tp, reader, conns[s['topic']].msgtype, log))
             out['sensors'].append(r)
         out['start'], out['end'] = span
         return out
@@ -389,10 +447,12 @@ def resolve(rig, bag_path, log=print):
         reader.close()
 
 
-def camera(s, tp, reader, first_msg, msgtype, log):
+def camera(s, tp, reader, msgtype, log):
     """Model, size and intrinsics of a camera sensor."""
     model = s.get('model', 'pinhole')
-    img = image(first_msg, msgtype)
+    img = first_image(reader, s['topic'], msgtype)
+    if img is None:
+        raise RigError(f'{s["id"]}: no picture could be read from {s["topic"]}')
     h, w = img.shape[:2]
     r = {'model': model, 'width': w, 'height': h, 'mask': s.get('mask', '')}
     if model == 'equirect':

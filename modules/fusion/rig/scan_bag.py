@@ -2,7 +2,7 @@
 
 Sensorloom Studio's Add rig wizard starts from this: every topic with its type, rate and frame,
 the static transforms, and a suggested sensor list (point clouds are LiDARs, Imu is an IMU,
-colour images are cameras; depth images, camera_info and others are left out). Nothing is
+colour images and video streams are cameras; depth images, camera_info and others are left out). Nothing is
 decided here; the wizard shows it and the user changes it.
 """
 
@@ -13,7 +13,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.environ['LOOM_ROOT'], 'lib'))
 import loom  # noqa: E402
-from rigfile import IMAGE_MSGS, IMU_MSG, INFO_MSG, LIDAR_MSG, TF_MSG, find_camera_info, image, messages, open_bag, topics  # noqa: E402
+from rigfile import CAMERA_MSGS, IMU_MSG, INFO_MSG, LIDAR_MSG, TF_MSG, VIDEO_MSG, find_camera_info, first_image, frame_id, messages, open_bag, topics  # noqa: E402
 
 E = os.environ
 OUT = E['LOOM_OUT']
@@ -21,7 +21,11 @@ OUT = E['LOOM_OUT']
 
 def slug(topic):
     """A short sensor id from a topic: /camera/front_left/image_raw -> front_left."""
-    parts = [p for p in topic.strip('/').split('/') if p not in ('image_raw', 'image', 'compressed', 'image_color', 'image_rect', 'points', 'data', 'raw')]
+    parts = [
+        p
+        for p in topic.strip('/').split('/')
+        if p not in ('image_raw', 'image', 'compressed', 'image_color', 'image_rect', 'points', 'data', 'raw', 'compressed_video', 'video', 'h264', 'h265')
+    ]
     for p in reversed(parts):
         if p not in ('camera', 'cameras', 'sensors', 'sensor', 'color'):
             return re.sub(r'[^a-z0-9_]', '_', p.lower()) or 'sensor'
@@ -36,14 +40,14 @@ try:
     out = {'bag': os.path.abspath(E['LOOM_IN_BAG']), 'seconds': span, 'topics': [], 'tf_edges': [], 'sensors': []}
     for t, (ty, n) in sorted(tp.items()):
         row = {'topic': t, 'type': ty, 'messages': n, 'rate_hz': round(n / max(span, 1e-9), 2), 'frame': ''}
-        if ty in (LIDAR_MSG, IMU_MSG, INFO_MSG) or ty in IMAGE_MSGS:
+        if ty in (LIDAR_MSG, IMU_MSG, INFO_MSG) or ty in CAMERA_MSGS:
             _, msg = next(messages(reader, t, limit=1), (None, None))
             if msg is not None:
-                row['frame'] = msg.header.frame_id.lstrip('/')
-                if ty in IMAGE_MSGS:
+                row['frame'] = frame_id(msg)
+                if ty in CAMERA_MSGS:
                     row['encoding'] = getattr(msg, 'encoding', getattr(msg, 'format', ''))
                     try:
-                        img = image(msg, ty)
+                        img = first_image(reader, t, ty)
                         row['width'], row['height'] = int(img.shape[1]), int(img.shape[0])
                     except Exception as e:  # unsupported encoding: still listed, flagged
                         row['problem'] = str(e)
@@ -92,12 +96,13 @@ try:
                 {'id': new_id('imu' if not any(s['type'] == 'imu' for s in out['sensors']) else slug(r['topic'])), 'type': 'imu', 'topic': r['topic']}
             )
     for r in out['topics']:
-        if r['type'] not in IMAGE_MSGS:
+        if r['type'] not in CAMERA_MSGS:
             continue
         enc = str(r.get('encoding', '')).lower()
         if 'depth' in r['topic'] or enc in ('16uc1', 'mono16', '32fc1') or 'problem' in r:
             continue  # depth and unreadable images are not cameras for colour
-        if r['type'].endswith('CompressedImage') and r['topic'].rsplit('/', 1)[0] in rows and rows[r['topic'].rsplit('/', 1)[0]]['type'] in IMAGE_MSGS:
+        parent = r['topic'].rsplit('/', 1)[0]
+        if r['type'] != VIDEO_MSG and r['type'].endswith('CompressedImage') and parent in rows and rows[parent]['type'] in CAMERA_MSGS:
             continue  # .../image_raw/compressed next to .../image_raw: one camera
         info = find_camera_info(tp, r['topic'])
         w, h = r.get('width', 0), r.get('height', 0)

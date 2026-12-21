@@ -3,6 +3,15 @@
 Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on the
 [Releases](https://github.com/inruth/sensorloom/releases) page.
 
+## Unreleased
+
+- Rig files: cameras can be **video streams** (`foxglove_msgs/CompressedVideo`, H.264 / H.265 /
+  AV1 / VP9), decoded with PyAV (`setup.sh --rig` installs it); `axes = "ros"` for cameras whose
+  frame is x forward, y left, z up (many 360 cameras); `accel_scale` for IMUs that report g.
+  The Add rig wizard lists video topics as cameras and has both settings.
+- `fusion.rig` odometry with an IMU feeds rko-lio from the module, so `accel_scale` and
+  `duration_s` apply to it too (the quick rig check now uses LiDAR + IMU as well).
+
 ## 0.8.0 (2026-12-21)
 
 - **Add rig in Sensorloom Studio**: a new **Rigs** tab lists your rig files and has an Add rig

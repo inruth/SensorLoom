@@ -3,14 +3,11 @@
 method = lio    LiDAR + IMU with rko-lio (needs an imu sensor)
 method = lidar  LiDAR only with KISS-ICP
 method = auto   lio when the rig has an IMU, else lidar
-duration_s > 0  only the first seconds of the recording (a quick test; LiDAR only)
+duration_s > 0  only the first seconds of the recording (a quick test)
 """
 
-import glob
 import json
 import os
-import shutil
-import subprocess
 import sys
 
 import numpy as np
@@ -30,9 +27,6 @@ method = P('method')
 DURATION = float(P('duration_s'))
 if method == 'auto':
     method = 'lio' if imus else 'lidar'
-if DURATION > 0 and method == 'lio':
-    print(f'odometry: duration_s = {DURATION:g} (a quick test): LiDAR only (KISS-ICP), as rko-lio reads the whole recording')
-    method = 'lidar'
 if method == 'lio' and not imus:
     sys.exit('odometry: method = lio needs an imu sensor in the rig file (or use method = lidar)')
 print(f'odometry: {method}' + (f' (LiDAR {lidar["id"]} + IMU {imus[0]["id"]})' if method == 'lio' else f' (LiDAR {lidar["id"]} only)'))
@@ -44,28 +38,74 @@ def quat_xyz(T):
 
 
 def run_lio():
+    """rko-lio fed from here (not its own bag reader), so IMU units and the time limit apply."""
+    from rko_lio.config import PipelineConfig
+    from rko_lio.dataloaders.sequencer import LidarIMUSequencer
+    from rko_lio.lio_pipeline import LIOPipeline
+
     imu = imus[0]
-    cfg = {
-        'extrinsic_imu2base_quat_xyzw_xyz': quat_xyz(imu['T_base_sensor']),
-        'extrinsic_lidar2base_quat_xyzw_xyz': quat_xyz(lidar['T_base_sensor']),
-        'min_range': lidar['min_range'],
-        'max_range': lidar['max_range'],
-        'voxel_size': float(P('voxel_size')),
-    }
-    path = os.path.join(OUT, 'rko_lio.yaml')
-    with open(path, 'w') as f:  # yaml is a superset of json
-        json.dump(cfg, f, indent=1)
-    res = os.path.join(OUT, 'rko_lio')
-    shutil.rmtree(res, ignore_errors=True)
-    exe = os.path.join(os.path.dirname(sys.executable), 'rko_lio')
-    cmd = [exe, bag, '-d', 'rosbag', '-c', path, '--lidar', lidar['topic'], '--imu', imu['topic'], '-o', res, '-n', 'run']
-    cmd += ['--lidar_frame', lidar['frame'], '--imu_frame', imu['frame']]
-    print('$ ' + ' '.join(cmd), flush=True)
-    rc = subprocess.run(cmd).returncode
-    tum = sorted(glob.glob(os.path.join(res, '*', '*_tum.txt')))
-    if rc != 0 or not tum:
-        sys.exit(f'odometry: rko-lio failed (exit {rc}); its output is above')
-    return np.loadtxt(tum[-1], ndmin=2)  # t x y z qx qy qz qw
+    deskew = lidar['time_field'] is not None
+    if not deskew:
+        print('odometry: the LiDAR has no per-point time: scans are not deskewed (fine when walking slowly)')
+    cfg = PipelineConfig.from_dict(
+        {
+            'extrinsic_imu2base_quat_xyzw_xyz': quat_xyz(imu['T_base_sensor']),
+            'extrinsic_lidar2base_quat_xyzw_xyz': quat_xyz(lidar['T_base_sensor']),
+            'lio': {'min_range': lidar['min_range'], 'max_range': lidar['max_range'], 'voxel_size': float(P('voxel_size')), 'deskew': deskew},
+            'log_dir': os.path.join(OUT, 'rko_lio'),
+        }
+    )
+    pipe = LIOPipeline(cfg)
+    scale, lag = imu['accel_scale'], imu['time_offset_s'] - lidar['time_offset_s']
+
+    class Data:
+        """IMU and LiDAR messages in recording order, as rko-lio's sequencer wants them."""
+
+        def __len__(self):
+            return lidar['messages'] + imu['messages']
+
+        def __iter__(self):
+            reader = open_bag(bag)
+            conns = [c for c in reader.connections if c.topic in (lidar['topic'], imu['topic'])]
+            t_end = None
+            try:
+                for c, _, raw in reader.messages(connections=conns):
+                    msg = reader.deserialize(raw, c.msgtype)
+                    t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+                    if DURATION > 0:
+                        t_end = t_end or t + DURATION
+                        if t > t_end:
+                            return
+                    if c.topic == imu['topic']:
+                        a, g = msg.linear_acceleration, msg.angular_velocity
+                        yield (
+                            'imu',
+                            {
+                                'time': int(round((t + lag) * 1e9)),
+                                'acceleration': np.array([a.x, a.y, a.z]) * scale,
+                                'angular_velocity': np.array([g.x, g.y, g.z]),
+                            },
+                        )
+                    else:
+                        xyz, tp = cloud(msg)
+                        if len(xyz) < 100:
+                            continue
+                        ns = np.round(tp * 1e9).astype(np.int64)
+                        yield 'lidar', {'start_time_ns': int(ns.min()), 'end_time_ns': int(ns.max()), 'scan': xyz, 'timestamps': ns}
+            finally:
+                reader.close()
+
+    n = 0
+    for kind, d in LidarIMUSequencer(Data()):
+        if kind == 'imu':
+            pipe.add_imu(time=d['time'], acceleration=d['acceleration'], angular_velocity=d['angular_velocity'])
+        else:
+            n += 1
+            loom.progress(n, lidar['messages'], 'scans')
+            pipe.register_scan(**d)
+    ts, poses = pipe.lio.poses_with_timestamps()
+    poses = np.asarray(poses)
+    return np.column_stack([np.asarray(ts) * 1e-9, poses]) if len(poses) else np.zeros((0, 8))  # t x y z qx qy qz qw
 
 
 def run_lidar():
