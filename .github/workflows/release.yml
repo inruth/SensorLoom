@@ -2,7 +2,7 @@
 # 22.04 with app/release.sh and publishes it as a GitHub Release with its .sha256. Then only the
 # newest KEEP_RELEASES app releases (vX.Y.Z) are kept; older ones are deleted, their git tags stay.
 # Other releases (sample-*, used by scripts/get-sample.sh) are never touched.
-#   git tag -a v0.8.0 -m "Sensorloom Studio 0.8.0" && git push origin v0.8.0
+#   git tag -a v0.9.0 -m "Sensorloom Studio 0.9.0" && git push origin v0.9.0
 name: Release
 
 on:

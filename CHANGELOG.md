@@ -3,8 +3,17 @@
 Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on the
 [Releases](https://github.com/inruth/sensorloom/releases) page.
 
-## Unreleased
+## 0.9.0 (2026-12-21)
 
+- **One-line install**: `curl -fsSL .../scripts/install.sh | bash` downloads the newest release
+  into `~/sensorloom`, checks it, sets up the Python environments and adds Sensorloom Studio to
+  the app menu. The same script updates an install (your `data/`, `local/`, `config/local.toml`
+  carry over; the version before stays as `~/sensorloom.previous`, `--rollback` returns to it).
+- **Updates in the app**: Sensorloom Studio checks GitHub for a new release at start (at most
+  every 6 h) and offers *Update to …* in the top bar; *Setup* > *Updates* can install them
+  automatically. Never during a run; restart to use it. Git checkouts are left to `git pull`.
+- `setup.sh` remembers its options (`config/setup-options`), so updates set up the same
+  environments.
 - Rig files: cameras can be **video streams** (`foxglove_msgs/CompressedVideo`, H.264 / H.265 /
   AV1 / VP9), decoded with PyAV (`setup.sh --rig` installs it); `axes = "ros"` for cameras whose
   frame is x forward, y left, z up (many 360 cameras); `accel_scale` for IMUs that report g.

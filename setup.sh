@@ -28,6 +28,7 @@ GRUT_COMMIT="dfd3d54"
 
 venvs="$HOME/venvs"; grut_dir="$HOME/src/3dgrut"; cuda=""
 do_grut=0; do_ros=0; do_rig=0
+setup_args=("$@")
 while [ $# -gt 0 ]; do
   case "$1" in
     --3dgut) do_grut=1 ;;
@@ -43,6 +44,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 venvs="$(realpath -m "$venvs")"; grut_dir="$(realpath -m "$grut_dir")"
+# remembered, so updates (scripts/install.sh) set up the same environments again
+mkdir -p "$ROOT/config" && printf '%s\n' "${setup_args[*]}" > "$ROOT/config/setup-options"
 
 step() { printf '\n== %s\n' "$*"; }
 fail() { printf '\nsetup: %s\n' "$*" >&2; exit 1; }

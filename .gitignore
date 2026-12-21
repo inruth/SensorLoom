@@ -3,6 +3,7 @@ data/out/*
 !data/in/.gitkeep
 !data/out/.gitkeep
 config/local.toml
+config/setup-options
 __pycache__/
 *.pyc
 *.egg-info/

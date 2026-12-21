@@ -11,16 +11,21 @@ trainer, …), and run them without knowing what is inside. Swap trainers (Inria
 You need Linux with an NVIDIA GPU (8 GB or more works best), its driver, and the CUDA 13 toolkit. No Rust
 and no 3DGS background needed.
 
-1. Download `sensorloom-<version>-linux-x86_64.tar.gz` from
-   [Releases](https://github.com/inruth/sensorloom/releases) and unpack it.
-2. In that folder run `./setup.sh`. It installs the Python environments (a few GB of
-   downloads the first time) and ends with a check of what is ready.
-3. Get the sample (160 drone photos of a tree with camera poses, 130 MB):
-   `scripts/get-sample.sh`.
-4. Start the app: `bin/loom-studio` (or `app/desktop/install.sh` once, for an app-menu icon).
-5. **New run**: From *Photos with camera poses (COLMAP)*, *Choose folder…*
+1. Install (into `~/sensorloom`; a few GB of Python packages the first time):
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/inruth/SensorLoom/main/scripts/install.sh | bash
+   ```
+
+   It downloads the newest release, checks it, sets up the Python environments, and adds
+   **Sensorloom Studio** to the app menu (and `loom`, `loom-studio` to `~/.local/bin`). Add
+   setup options after `-s --`, e.g. `| bash -s -- -- --rig` for sensor rigs.
+2. Get the sample (160 drone photos of a tree with camera poses, 130 MB):
+   `~/sensorloom/scripts/get-sample.sh`.
+3. Start **Sensorloom Studio** from the app menu.
+4. **New run**: From *Photos with camera poses (COLMAP)*, *Choose folder…*
    `data/in/sample-tree`, **Start run**.
-6. **Runs** shows each step's progress and log. When it is done, **Open in SuperSplat** shows
+5. **Runs** shows each step's progress and log. When it is done, **Open in SuperSplat** shows
    the result in your browser.
 
 ![A held-out sample photo (left) next to the 3DGUT render from the same camera (right)](docs/img/sample-heldout.jpg)
@@ -34,6 +39,12 @@ while filming; 1-3 minutes of video is plenty.
 The **Setup** tab says what is missing on this machine and how to fix it. The GPU profile is
 picked from your card's memory; the trainer, camera preset and the options under *Advanced*
 can stay as they are for a first run.
+
+**Updates**: the app checks for a new release when it starts and shows *Update to …* in its
+top bar; one click installs it, keeping your `data/`, `local/` and settings, and the version
+before stays in `~/sensorloom.previous`. *Setup* > *Install updates automatically* does it
+without asking (never while a run is going). From a terminal:
+`bash ~/sensorloom/scripts/install.sh` updates, `--rollback` goes back.
 
 ## Setup
 

@@ -16,6 +16,7 @@ mod rigs_view;
 mod runs_view;
 mod setup_view;
 mod style;
+mod update;
 mod viewer;
 
 use loom_core::{manifest, util, Modules};
@@ -49,6 +50,11 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             style::apply(&cc.egui_ctx);
             let mut st = Studio::new(root);
+            if let Some(sh) = &st.shared {
+                let mut u = update::Updater::new(&sh.root);
+                u.startup(&cc.egui_ctx);
+                st.updater = Some(u);
+            }
             if !compare.is_empty() {
                 st.runs.start_compare(compare);
                 st.tab = Tab::Runs;
@@ -131,6 +137,7 @@ struct Studio {
     new_run: new_run::NewRun,
     runs: runs_view::RunsView,
     rigs: rigs_view::RigsView,
+    updater: Option<update::Updater>,
     modules: modules_view::ModulesView,
     frames: u32,
     /// the first finished check may open Setup (once, only for a fresh repo)
@@ -182,6 +189,7 @@ impl Studio {
             runs: runs_view::RunsView::default(),
             modules: modules_view::ModulesView::default(),
             rigs: rigs_view::RigsView::default(),
+            updater: None,
             frames: 0,
             setup_shown: false,
             tab: Tab::NewRun,
@@ -251,6 +259,11 @@ impl eframe::App for Studio {
                         sh.message = None;
                     }
                 }
+                if let Some(u) = self.updater.as_mut() {
+                    u.poll();
+                    ui.separator();
+                    u.top_bar(ui);
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let gpu = sh.gpu.lock().unwrap().clone().map(|l| util::GpuInfo::parse(&l).name);
                     let root = sh.root.display().to_string();
@@ -308,7 +321,13 @@ impl eframe::App for Studio {
                 }
             }
             Tab::Modules => self.modules.ui(ui, sh),
-            Tab::Setup => setup_view::ui(ui, sh),
+            Tab::Setup => {
+                if let Some(u) = self.updater.as_mut() {
+                    egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 6, bottom: 0 }).show(ui, |ui| u.section(ui));
+                    ui.separator();
+                }
+                setup_view::ui(ui, sh);
+            }
         }
         if std::mem::take(&mut self.new_run.want_add_rig) {
             self.rigs.open_wizard();
@@ -320,7 +339,11 @@ impl eframe::App for Studio {
         self.new_run.reap(sh);
         let checking = sh.doctor.lock().unwrap().running;
         self.screenshot(ui.ctx());
-        let busy = (self.tab == Tab::Runs && self.runs.live()) || self.new_run.has_children() || checking || self.rigs.busy();
+        let busy = (self.tab == Tab::Runs && self.runs.live())
+            || self.new_run.has_children()
+            || checking
+            || self.rigs.busy()
+            || self.updater.as_ref().is_some_and(|u| u.busy());
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(if busy { 500 } else { 2000 }));
     }
 }
