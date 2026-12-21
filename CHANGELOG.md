@@ -3,7 +3,7 @@
 Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on the
 [Releases](https://github.com/inruth/sensorloom/releases) page.
 
-## Unreleased
+## 0.8.0 (2026-12-21)
 
 - **Add rig in Sensorloom Studio**: a new **Rigs** tab lists your rig files and has an Add rig
   wizard. Choose a recording; the app reads its topics and suggests the sensors, takes lens
