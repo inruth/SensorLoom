@@ -230,6 +230,20 @@ FIELD_DT = {1: 'i1', 2: 'u1', 3: '<i2', 4: '<u2', 5: '<i4', 6: '<u4', 7: '<f4', 
 TIME_FIELDS = ('t', 'time', 'timestamp', 'offset_time', 'time_offset')
 
 
+def point_times(raw, t0):
+    """Absolute seconds from a per-point time field whose unit and origin vary by driver: absolute
+    (ns or s) or relative to the header stamp t0 (ns, us or s). The reading that lands next to t0
+    (within a second, inside the scan) wins; relative ns when nothing does."""
+    if not len(raw):
+        return raw
+    med, span = float(np.nanmedian(raw)), float(np.nanmax(raw) - np.nanmin(raw))
+    for scale, rel in ((1e-9, False), (1.0, False), (1e-9, True), (1e-6, True), (1.0, True)):
+        near = abs(med * scale + (t0 if rel else 0.0) - t0) < 1.0
+        if near and (span == 0 or 1e-4 < span * scale < 1.0):  # a scan lasts between 0.1 ms and 1 s
+            return raw * scale + (t0 if rel else 0.0)
+    return t0 + raw * 1e-9
+
+
 def cloud(msg, step=1):
     """xyz (sensor frame, N x 3 float64) and absolute time per point (s) of a PointCloud2."""
     names = [f.name for f in msg.fields]
@@ -243,14 +257,7 @@ def cloud(msg, step=1):
     if tf is None or not len(a):
         t = np.full(len(a), t0)
     else:
-        t = a[tf].astype(np.float64)
-        mx = float(np.nanmax(t))
-        if mx > 1e15:  # absolute ns
-            t = t * 1e-9
-        elif mx > 1e8:  # absolute s
-            pass
-        else:  # relative to the header: ns or s
-            t = t0 + (t * 1e-9 if np.nanmax(t) - np.nanmin(t) > 1e3 else t)
+        t = point_times(a[tf].astype(np.float64), t0)
     ok = np.isfinite(xyz).all(1) & np.isfinite(t)
     return xyz[ok], t[ok]
 

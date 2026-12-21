@@ -10,6 +10,12 @@ requires    = []
 imports = { rig = ["rosbags", "rko_lio", "kiss_icp", "cv2", "scipy"] }
 hint    = "Rig runtime: ./setup.sh --rig (no ROS install needed)."
 
+[entries.scan]                     # what is in a recording + suggested sensors (Add rig wizard)
+run     = "scan_bag.py"
+runtime = "rig"
+inputs  = { bag = "ros2bag" }
+outputs = { scan = { type = "json", path = "scan.json" } }
+
 [entries.inspect]                  # rig file vs recording: topics, transforms, intrinsics -> rig.json
 run     = "inspect_rig.py"
 runtime = "rig"
@@ -44,6 +50,11 @@ outputs = { report = { type = "report", path = "." } }
 type    = "str"
 default = "auto"
 help    = "Odometry: lio (LiDAR + IMU, rko-lio), lidar (LiDAR only, KISS-ICP), auto = lio when the rig has an IMU."
+
+[params.duration_s]
+type    = "float"
+default = 0.0
+help    = "Odometry: use only the first this many seconds (0 = all). A quick test of a new rig file; LiDAR only."
 
 [params.voxel_size]
 type    = "float"

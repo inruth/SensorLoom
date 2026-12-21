@@ -15,6 +15,27 @@ or in Sensorloom Studio: New run, From *Sensor rig recording (rig file)*.
 Recordings: ROS 2 bags (mcap or sqlite3) and ROS 1 bags. Sensors: 3D LiDAR (required), cameras
 (pinhole, fisheye or 360), IMU. A worked example is `rigs/examples/smapper-light.toml`.
 
+## Adding a rig in the app
+
+Sensorloom Studio, **Rigs**, **Add rig** (or New run, the rig input's **rigs** menu, **Add rig…**):
+
+1. **A recording of the rig.** Choose a recording and press *Read recording*. The app lists its
+   topics and suggests the sensors: point clouds are LiDARs, `Imu` topics IMUs (the LiDAR's own
+   IMU first), colour images cameras (depth images are left out).
+2. **Sensors.** Tick the ones to use and name them. For each camera pick pinhole, fisheye or
+   360. Lens data and positions on the rig come from the recording's `camera_info` and
+   `/tf_static` where it has them (a green tick); where it does not, type them in.
+3. **Save and test on the first 30 s.** The rig file goes to `local/rigs/<name>.toml`, and a
+   short run (`pipelines/rig_check.toml`, about 20 s) works out the trajectory and map of the
+   first 30 s and draws the map over a few frames of every camera, right in the window (see
+   *Checking the calibration* below). If a camera is off, correct it and test again. When it
+   looks right, *Use this rig in New run*.
+
+The file it writes is a plain rig file: edit it by hand any time.
+
+`bin/loom pipeline pipelines/rig_check.toml --input bag=<recording> --input rig=<rig file>` is the
+same quick test from the command line.
+
 ## The rig file
 
 ```toml

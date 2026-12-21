@@ -43,7 +43,9 @@ loom.stage('scans')
 reader = open_bag(E['LOOM_IN_BAG'])
 chunks, buf, n_in = [], [], 0
 try:
-    for n, (_, msg) in enumerate(messages(reader, lidar['topic']), 1):
+    for n, (t_msg, msg) in enumerate(messages(reader, lidar['topic']), 1):
+        if t_msg > traj.t[-1] + 1.0:  # past the end of the trajectory (a shortened test run)
+            break
         loom.progress(n, lidar['messages'], 'scans')
         if (n - 1) % EVERY:
             continue

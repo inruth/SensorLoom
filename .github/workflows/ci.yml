@@ -81,6 +81,7 @@ jobs:
           bin/loom pipeline pipelines/ros2bag_to_splat.toml --input bag=/tmp/bag --name ci --profile rtx4090 --dry-run
           bin/loom pipeline pipelines/colmap_to_splat.toml --input dataset=/tmp/ds --name ci --enable split --enable render --enable eval --dry-run
           bin/loom pipeline pipelines/rig_to_splat.toml --input bag=/tmp/bag --input rig=rigs/examples/smapper-light.toml --name ci --enable split --enable render --enable eval --enable depth --enable cleanup --dry-run
+          bin/loom pipeline pipelines/rig_check.toml --input bag=/tmp/bag --input rig=rigs/examples/smapper-light.toml --name ci --dry-run
           # the rig template, copied into local/ the way docs/templates/README.md says
           mkdir -p local/modules/fusion local/pipelines
           cp -r docs/templates/fusion/myrig local/modules/fusion/ && cp docs/templates/pipelines/myrig.toml local/pipelines/

@@ -85,6 +85,8 @@ try:
         for n, (t, msg) in enumerate(messages(reader, s['topic']), 1):
             loom.progress(n, s['messages'], 'frames')
             t = t + s['time_offset_s']
+            if t > traj.t[-1] + 1.0:  # past the end of the trajectory (a shortened test run)
+                break
             if not traj.covers(t):
                 continue
             Twc0 = traj.poses(t)[0] @ s['T_base_sensor']

@@ -12,6 +12,7 @@
 mod modules_view;
 mod new_run;
 mod pick;
+mod rigs_view;
 mod runs_view;
 mod setup_view;
 mod style;
@@ -56,11 +57,21 @@ fn main() -> eframe::Result {
                 Ok("new") => st.tab = Tab::NewRun,
                 Ok("setup") => st.tab = Tab::Setup,
                 Ok("runs") => st.tab = Tab::Runs,
+                Ok("rigs") => st.tab = Tab::Rigs,
+                Ok("addrig") => {
+                    st.rigs.open_wizard();
+                    st.tab = Tab::Rigs;
+                }
                 _ => {}
             }
             if let Ok(d) = std::env::var("LOOM_STUDIO_RUN") {
                 st.runs.select(PathBuf::from(d));
                 st.tab = Tab::Runs;
+            }
+            if let (Ok(b), Some(sh)) = (std::env::var("LOOM_STUDIO_RIG_BAG"), st.shared.as_ref()) {
+                // the Add rig wizard on this recording, already reading it
+                st.rigs.start_with(&cc.egui_ctx, &sh.root, &b);
+                st.tab = Tab::Rigs;
             }
             if let (Ok(d), Some(sh)) = (std::env::var("LOOM_STUDIO_LOAD"), st.shared.as_mut()) {
                 // the New run form filled with a past run's settings, as "Load into New run" does
@@ -81,6 +92,7 @@ fn main() -> eframe::Result {
 enum Tab {
     NewRun,
     Runs,
+    Rigs,
     Modules,
     Setup,
 }
@@ -118,6 +130,7 @@ struct Studio {
     tab: Tab,
     new_run: new_run::NewRun,
     runs: runs_view::RunsView,
+    rigs: rigs_view::RigsView,
     modules: modules_view::ModulesView,
     frames: u32,
     /// the first finished check may open Setup (once, only for a fresh repo)
@@ -126,8 +139,10 @@ struct Studio {
 
 impl Studio {
     /// LOOM_STUDIO_SCREENSHOT=<file.ppm>: write the window to a PPM after LOOM_STUDIO_SCREENSHOT_FRAME
-    /// frames (default 20) and quit; LOOM_STUDIO_TAB=new|setup|runs picks the tab, LOOM_STUDIO_RUN=<run dir>
-    /// opens that run, LOOM_STUDIO_LOAD=<run dir> fills New run with its settings
+    /// frames (default 20) and quit; LOOM_STUDIO_TAB=new|setup|runs|rigs|addrig picks the tab, LOOM_STUDIO_RUN=<run dir>
+    /// opens that run, LOOM_STUDIO_LOAD=<run dir> fills New run with its settings,
+    /// LOOM_STUDIO_RIG_BAG=<recording> opens Add rig on it
+    /// (LOOM_STUDIO_RIG_TEST: then save and test; LOOM_STUDIO_RIG_SHOW=<rig_check run>: show that test)
     /// (docs and checks without a desktop screenshot tool).
     fn screenshot(&mut self, ctx: &eframe::egui::Context) {
         use eframe::egui;
@@ -166,6 +181,7 @@ impl Studio {
             new_run: new_run::NewRun::default(),
             runs: runs_view::RunsView::default(),
             modules: modules_view::ModulesView::default(),
+            rigs: rigs_view::RigsView::default(),
             frames: 0,
             setup_shown: false,
             tab: Tab::NewRun,
@@ -212,7 +228,7 @@ impl eframe::App for Studio {
             ui.horizontal(|ui| {
                 ui.heading("Sensorloom Studio");
                 ui.separator();
-                for (t, label) in [(Tab::NewRun, "New run"), (Tab::Runs, "Runs"), (Tab::Modules, "Modules")] {
+                for (t, label) in [(Tab::NewRun, "New run"), (Tab::Runs, "Runs"), (Tab::Rigs, "Rigs"), (Tab::Modules, "Modules")] {
                     if ui.selectable_label(self.tab == t, egui::RichText::new(label).size(15.0)).clicked() {
                         self.tab = t;
                     }
@@ -285,8 +301,18 @@ impl eframe::App for Studio {
                     self.tab = Tab::NewRun;
                 }
             }
+            Tab::Rigs => {
+                if let Some(req) = self.rigs.ui(ui, sh) {
+                    self.new_run.load_request(sh, req);
+                    self.tab = Tab::NewRun;
+                }
+            }
             Tab::Modules => self.modules.ui(ui, sh),
             Tab::Setup => setup_view::ui(ui, sh),
+        }
+        if std::mem::take(&mut self.new_run.want_add_rig) {
+            self.rigs.open_wizard();
+            self.tab = Tab::Rigs;
         }
         for (name, child, log) in self.runs.started.drain(..) {
             self.new_run.adopt(name, child, log);
@@ -294,7 +320,7 @@ impl eframe::App for Studio {
         self.new_run.reap(sh);
         let checking = sh.doctor.lock().unwrap().running;
         self.screenshot(ui.ctx());
-        let busy = (self.tab == Tab::Runs && self.runs.live()) || self.new_run.has_children() || checking;
+        let busy = (self.tab == Tab::Runs && self.runs.live()) || self.new_run.has_children() || checking || self.rigs.busy();
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(if busy { 500 } else { 2000 }));
     }
 }

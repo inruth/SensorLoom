@@ -3,6 +3,18 @@
 Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on the
 [Releases](https://github.com/inruth/sensorloom/releases) page.
 
+## Unreleased
+
+- **Add rig in Sensorloom Studio**: a new **Rigs** tab lists your rig files and has an Add rig
+  wizard. Choose a recording; the app reads its topics and suggests the sensors, takes lens
+  data and positions from `camera_info` and `/tf_static`, asks for what is missing, saves
+  `local/rigs/<name>.toml`, tests it on the first 30 s and shows the calibration check picture.
+- New pipeline `rig_check`: a rig file tested on the first 30 s of a recording (about 20 s),
+  no training. New entry `fusion.rig:scan` (what a recording holds, suggested sensors) and
+  odometry param `duration_s`.
+- `fusion.rig`: per-point LiDAR times are read by comparing them with the scan's header stamp;
+  scans slightly longer than 0.1 s were misread before, and left out of the map.
+
 ## 0.7.0 (2026-12-21)
 
 - **Sensor rigs without code.** A rig file (`.toml`) lists a rig's LiDAR, cameras (pinhole,

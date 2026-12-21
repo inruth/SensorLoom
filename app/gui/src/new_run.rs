@@ -52,6 +52,8 @@ pub struct NewRun {
     data_in: Vec<String>,
     /// rig files in local/rigs and rigs/examples (repo-relative)
     rig_files: Vec<String>,
+    /// "Add rig…" clicked: the app opens the Rigs tab's wizard
+    pub want_add_rig: bool,
     /// an open file or folder dialog for one input
     picking: Option<crate::pick::Picking>,
     children: Vec<(String, Child, PathBuf)>,
@@ -494,6 +496,11 @@ impl NewRun {
                                     changed = true;
                                     ui.close();
                                 }
+                            }
+                            ui.separator();
+                            if ui.button("Add rig…").clicked() {
+                                self.want_add_rig = true;
+                                ui.close();
                             }
                         });
                     } else {

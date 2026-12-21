@@ -15,5 +15,6 @@ indexmap.workspace = true
 libc.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
 # 0.35: newest egui that builds with the installed rustc 1.92 (0.36+ needs 1.95)
 eframe = { version = "0.35", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }

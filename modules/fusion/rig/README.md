@@ -6,6 +6,7 @@ format and a walk-through are in `docs/RIGS.md`.
 
 | Entry | In | Out |
 |---|---|---|
+| `scan` | `bag` | `scan.json`: topics, static transforms, suggested sensors (the app's Add rig) |
 | `inspect` | `bag`, `rig` (rig file) | `rig.json` (everything resolved) |
 | `odometry` | `bag`, `rig.json` | `trajectory.tum` (base frame) |
 | `map` | `bag`, `rig.json`, `trajectory` | `map.ply` |

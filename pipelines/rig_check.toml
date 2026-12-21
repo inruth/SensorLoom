@@ -1,0 +1,53 @@
+# Quick check of a rig file on the first 30 s of a recording: trajectory, map, views and the
+# calibration check picture (rig_check/check.jpg), no training. Sensorloom Studio's Add rig
+# wizard runs this; the full run is rig_to_splat.toml.
+#   bin/loom pipeline pipelines/rig_check.toml --input bag=<recording> --input rig=<rig file>
+name        = "Rig check"
+description = "First 30 s of a recording: trajectory, LiDAR map, posed views and the calibration check picture."
+
+[menu]
+from  = "Sensor rig recording (rig file)"
+to    = "Calibration check (30 s)"
+setup = "Rig file"
+help  = "a quick test of a rig file: map drawn over a few frames of every camera, no training"
+order = 3
+
+[inputs]
+bag = { type = "ros2bag", help = "one recording of the rig (rosbag2 folder)" }
+rig = { type = "rig_file", help = "the rig file: sensors, topics, calibration (docs/RIGS.md)" }
+
+[select]
+platform = "cuda13"
+profiles = "auto"
+
+[[node]]
+id     = "rig_inspect"
+module = "fusion.rig"
+entry  = "inspect"
+inputs = { bag = "$bag", rig = "$rig" }
+
+[[node]]
+id     = "rig_odometry"
+module = "fusion.rig"
+entry  = "odometry"
+inputs = { bag = "$bag", rig = "rig_inspect.rig" }
+params = { duration_s = 30.0 }
+
+[[node]]
+id     = "rig_map"
+module = "fusion.rig"
+entry  = "map"
+inputs = { bag = "$bag", rig = "rig_inspect.rig", trajectory = "rig_odometry.trajectory" }
+
+[[node]]
+id     = "rig_views"
+module = "fusion.rig"
+entry  = "views"
+inputs = { bag = "$bag", rig = "rig_inspect.rig", trajectory = "rig_odometry.trajectory", map = "rig_map.map" }
+params = { frame_every_m = 1.0, frame_every_deg = 30.0 }
+
+[[node]]
+id     = "rig_check"
+module = "fusion.rig"
+entry  = "check"
+inputs = { dataset = "rig_views.dataset", map = "rig_views.map" }

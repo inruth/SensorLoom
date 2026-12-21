@@ -3,6 +3,7 @@
 method = lio    LiDAR + IMU with rko-lio (needs an imu sensor)
 method = lidar  LiDAR only with KISS-ICP
 method = auto   lio when the rig has an IMU, else lidar
+duration_s > 0  only the first seconds of the recording (a quick test; LiDAR only)
 """
 
 import glob
@@ -26,8 +27,12 @@ bag = E['LOOM_IN_BAG']
 lidar = sensors_of(rj, 'lidar')[0]
 imus = sensors_of(rj, 'imu')
 method = P('method')
+DURATION = float(P('duration_s'))
 if method == 'auto':
     method = 'lio' if imus else 'lidar'
+if DURATION > 0 and method == 'lio':
+    print(f'odometry: duration_s = {DURATION:g} (a quick test): LiDAR only (KISS-ICP), as rko-lio reads the whole recording')
+    method = 'lidar'
 if method == 'lio' and not imus:
     sys.exit('odometry: method = lio needs an imu sensor in the rig file (or use method = lidar)')
 print(f'odometry: {method}' + (f' (LiDAR {lidar["id"]} + IMU {imus[0]["id"]})' if method == 'lio' else f' (LiDAR {lidar["id"]} only)'))
@@ -77,7 +82,12 @@ def run_lidar():
     reader = open_bag(bag)
     times, poses = [], []
     try:
-        for n, (_, msg) in enumerate(messages(reader, lidar['topic']), 1):
+        t_end = None
+        for n, (t_msg, msg) in enumerate(messages(reader, lidar['topic']), 1):
+            if DURATION > 0:
+                t_end = t_end or t_msg + DURATION
+                if t_msg > t_end:
+                    break
             loom.progress(n, lidar['messages'], 'scans')
             xyz, t = cloud(msg)
             r = np.linalg.norm(xyz, axis=1)

@@ -214,3 +214,38 @@ def test_resolve_names_missing_topics(tmp_path):
     r['sensor'][1]['extrinsic'] = {'from': 'tf_static'}
     with pytest.raises(rf.RigError, match="no /tf_static path from 'lidar_link' to 'imu_link'"):
         rf.resolve(r, str(bag))
+
+
+@pytest.mark.parametrize(
+    'raw, t0, last',
+    [
+        ([0, 5e7, 1.003e8], 292.6, 292.7003),  # relative ns, scan a little over 0.1 s
+        ([292.6, 292.7], 292.6, 292.7),  # absolute s
+        ([292.6e9, 292.7e9], 292.6, 292.7),  # absolute ns
+        ([0, 0.1], 292.6, 292.7),  # relative s
+        ([0, 1e5], 1.7e9, 1.7e9 + 0.1),  # relative us
+        ([1.7e18, 1.7e18 + 1e8], 1.7e9, 1.7e9 + 0.1),  # absolute ns, wall clock
+    ],
+)
+def test_point_times(raw, t0, last):
+    assert rf.point_times(np.array(raw, float), t0)[-1] == pytest.approx(last, abs=1e-6)
+
+
+def test_scan_suggests_the_sensors(tmp_path):
+    """fusion.rig:scan as the Add rig wizard runs it: topics, static transforms, a first guess."""
+    import json
+    import subprocess
+
+    bag, out = tmp_path / 'bag', tmp_path / 'out'
+    write_bag(bag)
+    out.mkdir()
+    env = dict(os.environ, LOOM_ROOT=ROOT, LOOM_IN_BAG=str(bag), LOOM_OUT=str(out))
+    r = subprocess.run([sys.executable, os.path.join(ROOT, 'modules', 'fusion', 'rig', 'scan_bag.py')], env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    scan = json.loads((out / 'scan.json').read_text())
+    assert scan['tf_edges'] == [['lidar_link', 'cam_optical']]
+    got = {s['type']: s for s in scan['sensors']}
+    assert [s['type'] for s in scan['sensors']] == ['lidar', 'imu', 'camera']
+    assert got['lidar']['frame'] == 'lidar_link'
+    assert got['camera']['camera_info_topic'] == '/cam/camera_info' and got['camera']['model'] == 'pinhole'
+    assert (got['camera']['width'], got['camera']['height']) == (640, 480)

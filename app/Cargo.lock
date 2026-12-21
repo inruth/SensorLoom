@@ -1160,6 +1160,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -1398,6 +1400,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "eframe",
+ "image",
  "indexmap",
  "libc",
  "loom-core",

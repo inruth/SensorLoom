@@ -44,6 +44,7 @@ sensorloom/
 │   ├── video_to_splat.toml       From "Video file"                      Setup "Generic"
 │   ├── colmap_to_splat.toml      From "Photos with camera poses (COLMAP)" (e.g. the sample)
 │   ├── rig_to_splat.toml         From "Sensor rig recording (rig file)"     any LiDAR + camera (+ IMU) rig
+│   ├── rig_check.toml            the same, first 30 s, calibration check picture only (Rigs > Add rig)
 │   ├── ros2bag_to_splat.toml     From "Camera + IMU + GPS bag"          Setup "Generic" (camera topic only)
 │   └── presets/               camera-type param sets = more Setups of video_to_splat (GoPro, drone, phone)
 └── vendor/gaussian-splatting/ Inria code, SIBR viewer removed, one CUDA 13 rasterizer copy
