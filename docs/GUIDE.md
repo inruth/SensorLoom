@@ -11,17 +11,20 @@ sensorloom/
 ├── bin/loom                    the runner (list / show / run / pipeline / status / doctor): runs loom-cli
 ├── app/                       Sensorloom Studio (Rust desktop app), loom-cli and loom-core (the runner)
 ├── config/
-│   ├── runtimes.toml          Python runtimes that do not depend on CUDA (ros, system)
+│   ├── runtimes.toml          Python runtimes that do not depend on CUDA (rig, ros, system)
 │   └── local.example.toml     copy to local.toml for machine-specific paths (git-ignored)
 ├── data/
 │   ├── in/                    inputs: videos, bags, trajectories, maps (git-ignored)
 │   └── out/<run>/<node>/      every node's outputs + log (git-ignored)
 ├── docs/MODULES.md            the module contract (manifest, env vars, data types, pipelines)
-├── docs/templates/            starting point for your own rig (fusion module + pipeline)
+├── docs/RIGS.md               rig files: your own sensor rig without code
+├── docs/templates/            starting point for a rig that needs its own code (fusion module + pipeline)
 ├── lib/                       shared helpers (COLMAP / PLY I/O, progress reporting, memory)
 ├── scripts/get-sample.sh      downloads the sample dataset into data/in/sample-tree
 ├── local/                     YOUR rigs, pipelines, presets, notes (git-ignored, see below)
+├── rigs/examples/             example rig files (rig_to_splat)
 ├── modules/
+│   ├── fusion/rig/            any rig from a rig file: odometry, LiDAR map, posed views, calibration check
 │   ├── platform/cuda13/       CUDA 13 toolkit + the venvs built for it          (pick one)
 │   ├── profiles/              GPU profiles by memory, picked automatically      (pick one)
 │   │                          8 GB (rtx4060), 12 GB (vram12), 16 GB (vram16), 24 GB+ (rtx4090)
@@ -40,13 +43,15 @@ sensorloom/
 ├── pipelines/
 │   ├── video_to_splat.toml       From "Video file"                      Setup "Generic"
 │   ├── colmap_to_splat.toml      From "Photos with camera poses (COLMAP)" (e.g. the sample)
+│   ├── rig_to_splat.toml         From "Sensor rig recording (rig file)"     any LiDAR + camera (+ IMU) rig
 │   ├── ros2bag_to_splat.toml     From "Camera + IMU + GPS bag"          Setup "Generic" (camera topic only)
 │   └── presets/               camera-type param sets = more Setups of video_to_splat (GoPro, drone, phone)
 └── vendor/gaussian-splatting/ Inria code, SIBR viewer removed, one CUDA 13 rasterizer copy
 ```
 
-**Rule:** only `fusion/<rig>` modules may contain code or numbers for one particular sensor rig
-or recording (topic names, extrinsics, IMU axis fixes, rig masks, view yaws). Everything else
+**Rule:** only rig files and `fusion/<rig>` modules may contain code or numbers for one
+particular sensor rig or recording (topic names, extrinsics, IMU axis fixes, rig masks, view
+yaws); `fusion/rig` itself reads them from the rig file. Everything else
 must work on any input of its declared type.
 
 ## How selection works

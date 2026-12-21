@@ -1,0 +1,216 @@
+"""modules/fusion/rig: rig file checks, transforms, trajectory, camera models, and resolving a rig
+against a small recording written here with rosbags (no ROS install, no download)."""
+
+import math
+import os
+import sys
+
+import numpy as np
+import pytest
+
+from conftest import ROOT
+
+sys.path.insert(0, os.path.join(ROOT, 'modules', 'fusion', 'rig'))
+import rigfile as rf  # noqa: E402
+
+RIG = {
+    'rig': {'base': 'lidar'},
+    'sensor': [
+        {'id': 'lidar', 'type': 'lidar', 'topic': '/lidar/points'},
+        {'id': 'imu', 'type': 'imu', 'topic': '/imu', 'extrinsic': {'xyz': [0, 0, -0.05], 'rpy_deg': [0, 0, 0]}},
+        {'id': 'cam', 'type': 'camera', 'topic': '/cam/image/compressed', 'model': 'pinhole'},
+    ],
+}
+
+
+def test_good_rig_has_no_errors():
+    assert rf.check_rig(RIG) == []
+
+
+@pytest.mark.parametrize(
+    'change, message',
+    [
+        (lambda r: r['sensor'].pop(0), 'needs a lidar sensor'),
+        (lambda r: r['sensor'].pop(2), 'needs at least one camera'),
+        (lambda r: r['sensor'][1].update(type='gps'), 'type must be one of'),
+        (lambda r: r['sensor'][2].update(id='imu'), 'id used twice'),
+        (lambda r: r['sensor'][1].update(extrinsic={'xyz': [0, 0]}), 'extrinsic must be'),
+        (lambda r: r['sensor'][2].update(model='spherical'), 'model must be one of'),
+        (lambda r: r['sensor'][2].update(intrinsics={'fx': 500}), 'intrinsics must be'),
+        (lambda r: r['rig'].update(base='gps'), 'is not a sensor id'),
+    ],
+)
+def test_rig_mistakes_are_named(change, message):
+    import copy
+
+    r = copy.deepcopy(RIG)
+    change(r)
+    assert any(message in e for e in rf.check_rig(r)), rf.check_rig(r)
+
+
+def test_load_rig_reports_file_and_toml_errors(tmp_path):
+    with pytest.raises(rf.RigError, match='not found'):
+        rf.load_rig(str(tmp_path / 'none.toml'))
+    (tmp_path / 'bad.toml').write_text('[[sensor]\n')
+    with pytest.raises(rf.RigError, match='not valid TOML'):
+        rf.load_rig(str(tmp_path / 'bad.toml'))
+
+
+def test_tf_chain():
+    a_b = rf.from_xyz_rpy([1, 0, 0], [0, 0, 90])
+    b_c = rf.from_xyz_rpy([0, 2, 0], [0, 0, 0])
+    edges = {('a', 'b'): a_b, ('b', 'c'): b_c}
+    assert np.allclose(rf.tf_chain(edges, 'a', 'c'), a_b @ b_c)
+    assert np.allclose(rf.tf_chain(edges, 'c', 'a'), rf.inv(a_b @ b_c))
+    assert rf.tf_chain(edges, 'a', 'x') is None
+    assert np.allclose(rf.tf_chain(edges, 'b', 'b'), np.eye(4))
+
+
+def test_trajectory_interpolates(tmp_path):
+    T0, T1 = np.eye(4), rf.from_xyz_rpy([2, 0, 0], [0, 0, 90])
+    rf.write_tum(tmp_path / 't.tum', [10.0, 12.0], [T0, T1])
+    tr = rf.Trajectory(tmp_path / 't.tum')
+    mid = tr.poses(11.0)[0]
+    assert np.allclose(mid[:3, 3], [1, 0, 0])
+    assert np.allclose(mid[:3, :3], rf.from_xyz_rpy([0, 0, 0], [0, 0, 45])[:3, :3])
+    assert list(tr.covers(np.array([9.0, 11.0, 13.0]))) == [False, True, False]
+
+
+def test_equirect_views_look_where_they_should():
+    s = {'model': 'equirect', 'width': 2000, 'height': 1000}
+    views = rf.pinhole_views(s, fov_deg=90, views=4, out_width=200)
+    assert len(views) == 4
+    _, K, size, mx, my, T = views[0]
+    c = size[0] // 2  # centre of view 0 = equirect centre (forward)
+    assert abs(mx[c, c] - 1000) < 2 and abs(my[c, c] - 500) < 2
+    _, _, _, mx1, _, T1 = views[1]  # next view turned 90 degrees: a quarter of the panorama over
+    assert abs((mx1[c, c] - mx[c, c]) % 2000 - 500) < 2
+    assert np.allclose(T1[:3, :3] @ [0, 0, 1], [1, 0, 0], atol=1e-9)  # its forward is the camera's right
+
+
+def test_fisheye_view_keeps_the_centre():
+    s = {'model': 'fisheye', 'width': 1280, 'height': 960, 'fx': 400, 'fy': 400, 'cx': 640, 'cy': 480, 'dist': [0.01, 0, 0, 0]}
+    ((_, K, size, m1, m2, _),) = rf.pinhole_views(s, fov_deg=100, out_width=800)
+    assert size == (800, 600)
+    assert abs(m1[300, 400] - 640) < 1 and abs(m2[300, 400] - 480) < 1
+
+
+def write_bag(path):
+    """3 s recording: LiDAR (with per-point time), IMU, camera + camera_info, /tf_static."""
+    import cv2
+    from rosbags.rosbag2 import StoragePlugin, Writer
+    from rosbags.typesys import Stores, get_typestore
+
+    ts = get_typestore(Stores.ROS2_JAZZY)
+    M = ts.types
+    Time = M['builtin_interfaces/msg/Time']
+    Header = M['std_msgs/msg/Header']
+    hdr = lambda t, frame: Header(stamp=Time(sec=int(t), nanosec=int((t % 1) * 1e9)), frame_id=frame)  # noqa: E731
+    with Writer(path, version=8, storage_plugin=StoragePlugin.MCAP) as w:
+        conn = {
+            '/tf_static': w.add_connection('/tf_static', 'tf2_msgs/msg/TFMessage', typestore=ts),
+            '/lidar/points': w.add_connection('/lidar/points', 'sensor_msgs/msg/PointCloud2', typestore=ts),
+            '/imu': w.add_connection('/imu', 'sensor_msgs/msg/Imu', typestore=ts),
+            '/cam/image/compressed': w.add_connection('/cam/image/compressed', 'sensor_msgs/msg/CompressedImage', typestore=ts),
+            '/cam/camera_info': w.add_connection('/cam/camera_info', 'sensor_msgs/msg/CameraInfo', typestore=ts),
+        }
+
+        def put(topic, t, msg, msgtype):
+            w.write(conn[topic], int(t * 1e9), ts.serialize_cdr(msg, msgtype))
+
+        V3, Q = M['geometry_msgs/msg/Vector3'], M['geometry_msgs/msg/Quaternion']
+        q = [math.sin(math.radians(-45)), 0, 0, math.cos(math.radians(-45))]  # optical frame: x right, y down, z forward
+        tf = M['geometry_msgs/msg/TransformStamped'](
+            header=hdr(100, 'lidar_link'),
+            child_frame_id='cam_optical',
+            transform=M['geometry_msgs/msg/Transform'](translation=V3(x=0.1, y=0.0, z=-0.2), rotation=Q(x=q[0], y=q[1], z=q[2], w=q[3])),
+        )
+        put('/tf_static', 100, M['tf2_msgs/msg/TFMessage'](transforms=[tf]), 'tf2_msgs/msg/TFMessage')
+        PF = M['sensor_msgs/msg/PointField']
+        fields = [PF(name=n, offset=4 * k, datatype=7, count=1) for k, n in enumerate('xyz')] + [PF(name='t', offset=12, datatype=6, count=1)]
+        for k in range(30):
+            t = 100 + k * 0.1
+            n = 2000
+            a = np.zeros(n, dtype=[('x', '<f4'), ('y', '<f4'), ('z', '<f4'), ('t', '<u4')])
+            ang = np.linspace(0, 2 * np.pi, n)
+            a['x'], a['y'], a['z'] = 5 * np.cos(ang), 5 * np.sin(ang), np.linspace(-1, 1, n)
+            a['t'] = np.linspace(0, 0.1e9, n).astype(np.uint32)
+            msg = M['sensor_msgs/msg/PointCloud2'](
+                header=hdr(t, 'lidar_link'),
+                height=1,
+                width=n,
+                fields=fields,
+                is_bigendian=False,
+                point_step=16,
+                row_step=16 * n,
+                data=np.frombuffer(a.tobytes(), np.uint8),
+                is_dense=True,
+            )
+            put('/lidar/points', t, msg, 'sensor_msgs/msg/PointCloud2')
+        for k in range(300):
+            t = 100 + k * 0.01
+            msg = M['sensor_msgs/msg/Imu'](
+                header=hdr(t, 'imu_link'),
+                orientation=Q(x=0, y=0, z=0, w=1),
+                orientation_covariance=np.zeros(9),
+                angular_velocity=V3(x=0, y=0, z=0),
+                angular_velocity_covariance=np.zeros(9),
+                linear_acceleration=V3(x=0, y=0, z=9.81),
+                linear_acceleration_covariance=np.zeros(9),
+            )
+            put('/imu', t, msg, 'sensor_msgs/msg/Imu')
+        jpg = cv2.imencode('.jpg', np.full((480, 640, 3), 90, np.uint8))[1]
+        for k in range(10):
+            t = 100.05 + k * 0.3
+            put(
+                '/cam/image/compressed',
+                t,
+                M['sensor_msgs/msg/CompressedImage'](header=hdr(t, 'cam_optical'), format='jpeg', data=jpg.ravel()),
+                'sensor_msgs/msg/CompressedImage',
+            )
+            info = M['sensor_msgs/msg/CameraInfo'](
+                header=hdr(t, 'cam_optical'),
+                height=480,
+                width=640,
+                distortion_model='plumb_bob',
+                d=np.zeros(5),
+                k=np.array([500.0, 0, 320, 0, 500, 240, 0, 0, 1]),
+                r=np.eye(3).ravel(),
+                p=np.zeros(12),
+                binning_x=0,
+                binning_y=0,
+                roi=M['sensor_msgs/msg/RegionOfInterest'](x_offset=0, y_offset=0, height=0, width=0, do_rectify=False),
+            )
+            put('/cam/camera_info', t, info, 'sensor_msgs/msg/CameraInfo')
+
+
+def test_resolve_against_a_recording(tmp_path):
+    bag = tmp_path / 'bag'
+    write_bag(bag)
+    rj = rf.resolve(RIG, str(bag), log=lambda *a: None)
+    s = {x['id']: x for x in rj['sensors']}
+    assert rj['end'] - rj['start'] == pytest.approx(2.95, abs=0.1)
+    assert s['lidar']['extrinsic_from'] == 'base' and s['lidar']['time_field'] == 't'
+    assert s['imu']['extrinsic_from'] == 'rig file'
+    cam = s['cam']
+    assert cam['extrinsic_from'] == 'tf_static' and cam['intrinsics_from'] == '/cam/camera_info'
+    assert np.allclose(np.array(cam['T_base_sensor'])[:3, 3], [0.1, 0, -0.2])
+    assert (cam['width'], cam['height'], cam['fx']) == (640, 480, 500)
+    msgs = list(rf.messages(rf.open_bag(str(bag)), '/lidar/points', limit=1))
+    xyz, t = rf.cloud(msgs[0][1])
+    assert len(xyz) == 2000 and t[-1] - t[0] == pytest.approx(0.1, abs=1e-6) and t[0] == pytest.approx(100.0)
+
+
+def test_resolve_names_missing_topics(tmp_path):
+    import copy
+
+    bag = tmp_path / 'bag'
+    write_bag(bag)
+    r = copy.deepcopy(RIG)
+    r['sensor'][2]['topic'] = '/front/image'
+    with pytest.raises(rf.RigError, match='/front/image is not in the recording'):
+        rf.resolve(r, str(bag))
+    r = copy.deepcopy(RIG)
+    r['sensor'][1]['extrinsic'] = {'from': 'tf_static'}
+    with pytest.raises(rf.RigError, match="no /tf_static path from 'lidar_link' to 'imu_link'"):
+        rf.resolve(r, str(bag))

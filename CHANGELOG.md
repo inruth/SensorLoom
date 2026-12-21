@@ -3,6 +3,18 @@
 Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on the
 [Releases](https://github.com/inruth/sensorloom/releases) page.
 
+## Unreleased
+
+- **Sensor rigs without code.** A rig file (`.toml`) lists a rig's LiDAR, cameras (pinhole,
+  fisheye, 360) and IMU, their topics and calibration, or takes them from the recording's
+  `/tf_static` and `camera_info`. New pipeline `rig_to_splat` and module `fusion.rig`: checks the
+  rig file against the recording, trajectory with rko-lio (LiDAR + IMU) or KISS-ICP (LiDAR
+  only), LiDAR map, posed and undistorted camera views, and a calibration check picture.
+  Format and walk-through: `docs/RIGS.md`; example: `rigs/examples/smapper-light.toml`.
+- `./setup.sh --rig`: the rig environment. It reads ROS 1 and ROS 2 bags with rosbags, so no
+  ROS install is needed.
+- New data type `rig_file`.
+
 ## 0.6.0 (2026-12-18)
 
 - **New name: Sensorloom** (was 3DvisionHUB / GSP Studio). Everything is renamed, including the

@@ -1,0 +1,124 @@
+# Any sensor rig described in a rig file (docs/RIGS.md) -> splat. No code per rig.
+#   bin/loom pipeline pipelines/rig_to_splat.toml --input bag=data/in/<recording> --input rig=rigs/examples/<rig>.toml
+#       [--set rig_odometry.method=lidar] [--set rig_views.frame_every_m=0.5] [--enable score options ...]
+name        = "Sensor rig to splat"
+description = "A rig file and one recording: trajectory (LiDAR + IMU), LiDAR map, posed camera views, splat."
+
+[menu]                   # Sensorloom Studio New run: From -> To -> Setup
+from  = "Sensor rig recording (rig file)"
+to    = "Splat"
+setup = "Rig file"
+help  = "LiDAR + cameras (+ IMU) described in a rig file; trajectory from LiDAR, poses for every camera"
+order = 3
+
+[inputs]
+bag = { type = "ros2bag", help = "one recording of the rig (rosbag2 folder)" }
+rig = { type = "rig_file", help = "the rig file: sensors, topics, calibration (docs/RIGS.md)" }
+
+[select]
+platform = "cuda13"
+profiles = "auto"
+trainers = "gsplat"
+
+[[node]]
+id     = "rig_inspect"
+module = "fusion.rig"
+entry  = "inspect"
+inputs = { bag = "$bag", rig = "$rig" }
+
+[[node]]
+id     = "rig_odometry"
+module = "fusion.rig"
+entry  = "odometry"
+inputs = { bag = "$bag", rig = "rig_inspect.rig" }
+
+[[node]]
+id     = "rig_map"
+module = "fusion.rig"
+entry  = "map"
+inputs = { bag = "$bag", rig = "rig_inspect.rig", trajectory = "rig_odometry.trajectory" }
+
+[[node]]
+id     = "rig_views"
+module = "fusion.rig"
+entry  = "views"
+inputs = { bag = "$bag", rig = "rig_inspect.rig", trajectory = "rig_odometry.trajectory", map = "rig_map.map" }
+
+[[node]]
+id     = "rig_check"
+module = "fusion.rig"
+entry  = "check"
+inputs = { dataset = "rig_views.dataset", map = "rig_views.map" }
+
+[[node]]
+id       = "people"
+module   = "dataset.people_masks"
+optional = true                      # option "people"
+inputs   = { dataset = "rig_views.dataset" }
+
+[[node]]
+id       = "split"
+module   = "dataset.holdout_split"
+optional = true                      # option "score"
+inputs   = { dataset = ["people.dataset", "rig_views.dataset"] }
+
+[[node]]
+id       = "depth"
+module   = "dataset.lidar_depth"
+optional = true                      # option "depth"
+inputs   = { dataset = ["split.train", "people.dataset", "rig_views.dataset"], points = "rig_views.map" }
+
+[[node]]
+id     = "train"
+slot   = "trainers"
+inputs = { dataset = ["depth.dataset", "split.train", "people.dataset", "rig_views.dataset"], init = "rig_views.map" }
+
+[[node]]
+id       = "cleanup"
+module   = "optimize.lidar_floater_cleanup"
+optional = true                      # option "cleanup"
+inputs   = { splat = "train.splat", map = "rig_views.map", cameras = ["split.train", "people.dataset", "rig_views.dataset"] }
+
+[[node]]
+id       = "render"
+slot     = "trainers"
+entry    = "render"
+optional = true
+inputs   = { model = "train.model", cameras = "split.test" }
+
+[[node]]
+id       = "eval"
+module   = "eval.masked_metrics"
+optional = true
+inputs   = { renders = "render.renders", test = "split.test" }
+
+[[option]]
+id     = "score"
+label  = "Score on held-out views"
+help   = "keep every 8th view out of training and compare it with the render (PSNR, SSIM, LPIPS)"
+enable = ["split", "render", "eval"]
+
+[[option]]
+id     = "people"
+label  = "Mask people"
+help   = "cut people out of the views (Mask R-CNN), including whoever carries the rig"
+enable = ["people"]
+
+[[option]]
+id     = "depth"
+label  = "LiDAR depth loss"
+help   = "project the LiDAR map into every view; the trainer also matches its depth there"
+enable = ["depth"]
+set    = { train = { depth_weight = 0.1 } }
+
+[[option]]
+id     = "cleanup"
+label  = "Remove floaters with the LiDAR map"
+help   = "delete Gaussians floating in free space in front of the LiDAR surface"
+enable = ["cleanup"]
+
+[[option]]
+id    = "exposure"
+label = "Exposure compensation"
+help  = "learned colour transform per training image (auto-exposure / white balance)"
+set   = { train = { exposure = true } }

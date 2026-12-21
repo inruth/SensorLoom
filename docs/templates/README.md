@@ -1,4 +1,8 @@
-# Adding your own rig
+# Adding your own rig (with code)
+
+Most rigs need no code: describe the sensors in a rig file and use `pipelines/rig_to_splat.toml`
+(`docs/RIGS.md`). Use this template when a rig file is not enough: a sensor type it does not
+know, a recording that needs fixing first, or your own odometry.
 
 A rig gets one `fusion/<rig>` module (everything specific to its sensors) and one pipeline that
 hands its output to the generic modules. Keep both in `local/`, which git ignores, so your rig's

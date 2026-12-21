@@ -1,0 +1,111 @@
+[module]
+id          = "fusion.rig"
+name        = "Sensor rig (rig file)"
+category    = "fusion"
+select      = "one"
+description = "Any rig described in a rig file (LiDAR, cameras, IMU; topics, intrinsics, positions on the rig): checks it against the recording, works out the trajectory (rko-lio with an IMU, KISS-ICP without), builds the LiDAR map, turns camera frames into posed pinhole views (fisheye and 360 included) and draws the map over a few frames to check the calibration. No code per rig: docs/RIGS.md."
+requires    = []
+
+[check]                  # what `loom doctor` and Sensorloom Studio's Setup screen verify
+imports = { rig = ["rosbags", "rko_lio", "kiss_icp", "cv2", "scipy"] }
+hint    = "Rig runtime: ./setup.sh --rig (no ROS install needed)."
+
+[entries.inspect]                  # rig file vs recording: topics, transforms, intrinsics -> rig.json
+run     = "inspect_rig.py"
+runtime = "rig"
+inputs  = { bag = "ros2bag", rig = "rig_file" }
+outputs = { rig = { type = "json", path = "rig.json" }, report = { type = "report", path = "." } }
+
+[entries.odometry]                 # trajectory of the base frame
+run     = "odometry.py"
+runtime = "rig"
+inputs  = { bag = "ros2bag", rig = "json" }
+outputs = { trajectory = { type = "tum_trajectory", path = "trajectory.tum" }, report = { type = "report", path = "." } }
+
+[entries.map]                      # scans placed with the trajectory
+run     = "map_build.py"
+runtime = "rig"
+inputs  = { bag = "ros2bag", rig = "json", trajectory = "tum_trajectory" }
+outputs = { map = { type = "point_cloud", path = "map.ply" }, report = { type = "report", path = "." } }
+
+[entries.views]                    # posed pinhole views + the map coloured from them
+run     = "views.py"
+runtime = "rig"
+inputs  = { bag = "ros2bag", rig = "json", trajectory = "tum_trajectory", map = "point_cloud" }
+outputs = { dataset = { type = "colmap_dataset", path = "dataset" }, map = { type = "point_cloud", path = "map.ply" }, report = { type = "report", path = "." } }
+
+[entries.check]                    # map drawn over frames of every camera: calibration by eye
+run     = "check.py"
+runtime = "rig"
+inputs  = { dataset = "colmap_dataset", map = "point_cloud" }
+outputs = { report = { type = "report", path = "." } }
+
+[params.method]
+type    = "str"
+default = "auto"
+help    = "Odometry: lio (LiDAR + IMU, rko-lio), lidar (LiDAR only, KISS-ICP), auto = lio when the rig has an IMU."
+
+[params.voxel_size]
+type    = "float"
+default = 0.5
+help    = "Odometry map voxel (m): about 0.5 outdoors, 0.2-0.3 in rooms and corridors."
+
+[params.map_voxel]
+type    = "float"
+default = 0.03
+help    = "Map: keep one point per cube of this size (m)."
+
+[params.scan_every]
+type    = "int"
+default = 2
+help    = "Map: use every Nth LiDAR scan."
+
+[params.point_step]
+type    = "int"
+default = 2
+help    = "Map: use every Nth point of a scan."
+
+[params.frame_every_m]
+type    = "float"
+default = 0.3
+help    = "Views: keep a camera frame after the camera moved this far (m) ..."
+
+[params.frame_every_deg]
+type    = "float"
+default = 10.0
+help    = "... or turned this much (degrees) since the last kept frame."
+
+[params.max_frames]
+type    = "int"
+default = 0
+help    = "Views: at most this many frames per camera (0 = no limit)."
+
+[params.out_width]
+type    = "int"
+default = 1600
+help    = "Views: image width after undistortion (0 = the camera's own width)."
+
+[params.fisheye_fov]
+type    = "float"
+default = 100.0
+help    = "Views: field of view (degrees) of the pinhole view cut from a fisheye image."
+
+[params.equirect_views]
+type    = "int"
+default = 4
+help    = "Views: pinhole views cut from each 360 frame, evenly around the horizon."
+
+[params.equirect_fov]
+type    = "float"
+default = 100.0
+help    = "Views: field of view (degrees) of each view cut from a 360 frame."
+
+[params.max_points3d]
+type    = "int"
+default = 300000
+help    = "Views: at most this many coloured map points in the dataset's points3D (training starts from them)."
+
+[params.check_frames]
+type    = "int"
+default = 3
+help    = "Check: frames drawn per camera."

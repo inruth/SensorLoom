@@ -65,6 +65,10 @@ pub fn check(kind: &str, path: &str) -> Option<String> {
         "image_set" => ok(p.join("images").is_dir(), "not an image_set (expected a folder with images/)"),
         "image" => ok(p.is_file() && IMAGE_EXT.contains(&sfx.as_str()), "not an image file"),
         "json" => ok(p.is_file(), "not a file"),
+        "rig_file" => ok(
+            p.is_file() && sfx == "toml" && String::from_utf8_lossy(&head(&p, 1 << 16)).contains("[[sensor]]"),
+            "not a rig file (expected a .toml file with [[sensor]] entries, see docs/RIGS.md)",
+        ),
         _ => None,
     }
 }

@@ -10,7 +10,7 @@ from  = "Camera + IMU + GPS bag"         # placeholder name until the phone rig 
 to    = "Splat"
 setup = "Generic (any camera topic)"
 help  = "uses only the camera topic for now (COLMAP poses); IMU / GPS not used yet"
-order = 3
+order = 4
 
 [inputs]
 bag = { type = "ros2bag", help = "rosbag2 folder (metadata.yaml + .mcap / .db3)" }

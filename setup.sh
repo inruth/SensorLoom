@@ -6,6 +6,8 @@
 #   ./setup.sh              gs venv: torch (CUDA 13), the Inria rasterizers from vendor/, gsplat,
 #                           pycolmap, opencv ... (enough for video -> splat with Inria 3DGS or gsplat)
 #   ./setup.sh --3dgut      also NVIDIA 3DGUT (clones 3dgrut, runs its installer; slow: builds kaolin)
+#   ./setup.sh --rig        also the rig venv for sensor rigs from a rig file (LiDAR, cameras, IMU;
+#                           reads ROS 1 / ROS 2 bags without a ROS install)
 #   ./setup.sh --ros        also the ros venv for ROS 2 bags (needs ROS 2 installed in /opt/ros)
 #   ./setup.sh --all        all of the above
 #
@@ -20,20 +22,22 @@ ROOT="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 TORCH="torch==2.14.1 torchvision==0.29.1"
 TORCH_INDEX="https://download.pytorch.org/whl/cu130"
 GS_PACKAGES="gsplat==1.5.3 torchmetrics==1.8.2 pycolmap numpy scipy opencv-python pillow plyfile tqdm joblib ninja setuptools wheel"
+RIG_PACKAGES="rosbags==0.11.11 rko-lio==0.4.3 kiss-icp==1.3.0 numpy scipy opencv-python-headless pillow"
 GRUT_REPO="https://github.com/nv-tlabs/3dgrut.git"
 GRUT_COMMIT="dfd3d54"
 
 venvs="$HOME/venvs"; grut_dir="$HOME/src/3dgrut"; cuda=""
-do_grut=0; do_ros=0
+do_grut=0; do_ros=0; do_rig=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --3dgut) do_grut=1 ;;
     --ros) do_ros=1 ;;
-    --all) do_grut=1; do_ros=1 ;;
+    --rig) do_rig=1 ;;
+    --all) do_grut=1; do_ros=1; do_rig=1 ;;
     --venvs) venvs="$2"; shift ;;
     --3dgrut-dir) grut_dir="$2"; shift ;;
     --cuda) cuda="$2"; shift ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -98,6 +102,15 @@ if [ "$do_grut" = 1 ]; then
   fi
   (cd "$grut_dir" && ./install_env_uv.sh)
   [ "$grut_dir" = "$HOME/src/3dgrut" ] || local_lines+=("[env]" "THREEDGRUT_DIR = \"$grut_dir\"")
+fi
+
+# ---- rig venv
+if [ "$do_rig" = 1 ]; then
+  rig="$venvs/rig"
+  step "rig venv: $rig (rosbags, rko-lio, KISS-ICP)"
+  [ -x "$rig/bin/python" ] || uv venv --python 3.12 "$rig"
+  uv pip install --python "$rig/bin/python" $RIG_PACKAGES
+  [ "$rig" = "$HOME/venvs/rig" ] || local_lines+=("[runtimes.rig]" "python = \"$rig/bin/python\"")
 fi
 
 # ---- ros venv

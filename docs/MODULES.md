@@ -284,6 +284,7 @@ they are expected to lose their partial output.
 | `image` | one image file (e.g. a rig mask) |
 | `json` | one JSON file |
 | `tum_trajectory` | TUM text trajectory: `t x y z qx qy qz qw` per line |
+| `rig_file` | a rig description, `.toml` with `[[sensor]]` entries (docs/RIGS.md) |
 
 Before anything runs, the runner (and Sensorloom Studio) checks each pipeline input against
 its type: a `ros2bag` must be a folder with `metadata.yaml` or `.mcap`/`.db3`, a `video` a video file,

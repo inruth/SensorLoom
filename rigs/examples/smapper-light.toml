@@ -1,0 +1,55 @@
+# SMapper (SnT, University of Luxembourg): Ouster OS0-64 with its IMU and four Argus cameras.
+# Recordings: SMapper Light dataset, https://snt-arg.github.io/smapper_docs/datasets/smapper-light/
+# (Apache-2.0). Calibration comes from the recording's /tf_static and camera_info topics.
+#   bin/loom pipeline pipelines/rig_to_splat.toml --input bag=data/in/smapper/IN_SMALL_01 \
+#       --input rig=rigs/examples/smapper-light.toml --enable people
+# (--enable people: the side cameras see the person carrying the rig)
+
+[rig]
+name = "SMapper"
+base = "lidar"
+
+[[sensor]]
+id = "lidar"
+type = "lidar"
+topic = "/ouster/points"
+min_range = 0.6            # the operator and the rig's own frame are closer than this
+max_range = 60.0
+
+[[sensor]]
+id = "imu"
+type = "imu"
+topic = "/ouster/imu"
+extrinsic = { from = "tf_static" }
+
+[[sensor]]
+id = "front_left"
+type = "camera"
+topic = "/camera/front_left/image_raw"
+model = "pinhole"
+intrinsics = "camera_info"
+extrinsic = { from = "tf_static" }
+
+[[sensor]]
+id = "front_right"
+type = "camera"
+topic = "/camera/front_right/image_raw"
+model = "pinhole"
+intrinsics = "camera_info"
+extrinsic = { from = "tf_static" }
+
+[[sensor]]
+id = "side_left"
+type = "camera"
+topic = "/camera/side_left/image_raw"
+model = "pinhole"
+intrinsics = "camera_info"
+extrinsic = { from = "tf_static" }
+
+[[sensor]]
+id = "side_right"
+type = "camera"
+topic = "/camera/side_right/image_raw"
+model = "pinhole"
+intrinsics = "camera_info"
+extrinsic = { from = "tf_static" }

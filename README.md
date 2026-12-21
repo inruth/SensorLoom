@@ -56,24 +56,29 @@ it writes them to `config/local.toml` (git-ignored; see `config/local.example.to
 
 ## Your own rig
 
-Rig-specific work lives in `local/`, which mirrors `modules/` and `pipelines/` and is ignored by
-git. The runners and the app pick it up automatically:
+Describe your rig in a **rig file**: its LiDAR, cameras (pinhole, fisheye or 360) and IMU, their
+topics, and where each sits on the rig, or let the recording's `/tf_static` and `camera_info`
+say. No code. Then:
 
-```
-local/
-├── modules/fusion/<your rig>/   module.toml + scripts: bag -> posed COLMAP dataset + point cloud
-├── pipelines/<your rig>.toml    wires it into the generic split / trainer / eval modules
-└── pipelines/presets/           your own camera presets
+```bash
+./setup.sh --rig       # once; reads ROS 1 / ROS 2 bags without a ROS install
+bin/loom pipeline pipelines/rig_to_splat.toml --input bag=<recording> --input rig=<rig file>
 ```
 
-Copy `docs/templates/` to get started (`docs/templates/README.md`). `local/` can be a separate
-private repository, so your rig never ends up here.
+It works out the trajectory (LiDAR + IMU), builds the LiDAR map, poses every camera frame and
+draws the map over a few frames so you can check the calibration by eye. `docs/RIGS.md` has the
+rig file format and a worked example (`rigs/examples/smapper-light.toml`, on a public dataset).
+
+Keep your rig files in `local/rigs/` (ignored by git). Rigs that need their own code get a
+module in `local/modules/fusion/` instead (`docs/templates/README.md`); `local/` can be a
+separate private repository, so your rig never ends up here.
 
 ## Documentation
 
 - [docs/GUIDE.md](docs/GUIDE.md): repository layout, how modules are chosen, command-line usage
 - [docs/MODULES.md](docs/MODULES.md): the module contract, for adding trainers and other steps
-- [docs/templates/README.md](docs/templates/README.md): adding your own sensor rig
+- [docs/RIGS.md](docs/RIGS.md): your own sensor rig from a rig file (no code)
+- [docs/templates/README.md](docs/templates/README.md): a rig that needs its own code
 - [app/README.md](app/README.md): Sensorloom Studio and loom-cli, building, releases
 
 ## Credits

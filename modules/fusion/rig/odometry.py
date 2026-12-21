@@ -1,0 +1,111 @@
+"""Entry odometry: trajectory of the rig's base frame -> trajectory.tum (world <- base).
+
+method = lio    LiDAR + IMU with rko-lio (needs an imu sensor)
+method = lidar  LiDAR only with KISS-ICP
+method = auto   lio when the rig has an IMU, else lidar
+"""
+
+import glob
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+import numpy as np
+
+sys.path.insert(0, os.path.join(os.environ['LOOM_ROOT'], 'lib'))
+import loom  # noqa: E402
+from rigfile import cloud, from_xyz_quat, inv, load_resolved, messages, open_bag, sensors_of, to_xyz_quat, write_tum  # noqa: E402
+
+E = os.environ
+OUT = E['LOOM_OUT']
+P = lambda k: E['LOOM_P_' + k.upper()]  # noqa: E731
+rj = load_resolved(E['LOOM_IN_RIG'])
+bag = E['LOOM_IN_BAG']
+lidar = sensors_of(rj, 'lidar')[0]
+imus = sensors_of(rj, 'imu')
+method = P('method')
+if method == 'auto':
+    method = 'lio' if imus else 'lidar'
+if method == 'lio' and not imus:
+    sys.exit('odometry: method = lio needs an imu sensor in the rig file (or use method = lidar)')
+print(f'odometry: {method}' + (f' (LiDAR {lidar["id"]} + IMU {imus[0]["id"]})' if method == 'lio' else f' (LiDAR {lidar["id"]} only)'))
+
+
+def quat_xyz(T):
+    x, q = to_xyz_quat(T)
+    return [float(v) for v in [*q, *x]]
+
+
+def run_lio():
+    imu = imus[0]
+    cfg = {
+        'extrinsic_imu2base_quat_xyzw_xyz': quat_xyz(imu['T_base_sensor']),
+        'extrinsic_lidar2base_quat_xyzw_xyz': quat_xyz(lidar['T_base_sensor']),
+        'min_range': lidar['min_range'],
+        'max_range': lidar['max_range'],
+        'voxel_size': float(P('voxel_size')),
+    }
+    path = os.path.join(OUT, 'rko_lio.yaml')
+    with open(path, 'w') as f:  # yaml is a superset of json
+        json.dump(cfg, f, indent=1)
+    res = os.path.join(OUT, 'rko_lio')
+    shutil.rmtree(res, ignore_errors=True)
+    exe = os.path.join(os.path.dirname(sys.executable), 'rko_lio')
+    cmd = [exe, bag, '-d', 'rosbag', '-c', path, '--lidar', lidar['topic'], '--imu', imu['topic'], '-o', res, '-n', 'run']
+    cmd += ['--lidar_frame', lidar['frame'], '--imu_frame', imu['frame']]
+    print('$ ' + ' '.join(cmd), flush=True)
+    rc = subprocess.run(cmd).returncode
+    tum = sorted(glob.glob(os.path.join(res, '*', '*_tum.txt')))
+    if rc != 0 or not tum:
+        sys.exit(f'odometry: rko-lio failed (exit {rc}); its output is above')
+    return np.loadtxt(tum[-1], ndmin=2)  # t x y z qx qy qz qw
+
+
+def run_lidar():
+    from kiss_icp.config import KISSConfig
+    from kiss_icp.kiss_icp import KissICP
+
+    cfg = KISSConfig()
+    cfg.data.min_range, cfg.data.max_range = lidar['min_range'], lidar['max_range']
+    cfg.data.deskew = lidar['time_field'] is not None
+    cfg.mapping.voxel_size = float(P('voxel_size'))
+    odo = KissICP(cfg)
+    T_base_lidar = lidar['T_base_sensor']
+    T_lidar_base = inv(T_base_lidar)
+    reader = open_bag(bag)
+    times, poses = [], []
+    try:
+        for n, (_, msg) in enumerate(messages(reader, lidar['topic']), 1):
+            loom.progress(n, lidar['messages'], 'scans')
+            xyz, t = cloud(msg)
+            r = np.linalg.norm(xyz, axis=1)
+            k = (r > lidar['min_range']) & (r < lidar['max_range'])
+            xyz, t = xyz[k], t[k]
+            if len(xyz) < 100:
+                continue
+            span = t.max() - t.min()
+            ts = (t - t.min()) / span if span > 0 else np.full(len(t), 0.5)
+            odo.register_frame(xyz, ts)
+            times.append(float(t.min() + span / 2))  # KISS-ICP reports the pose at mid scan
+            poses.append(T_base_lidar @ odo.last_pose @ T_lidar_base)  # world = base frame of the first scan
+    finally:
+        reader.close()
+    return np.array(times), np.array(poses)
+
+
+loom.stage(method)
+if method == 'lio':
+    a = run_lio()
+    t = a[:, 0]
+    T = np.array([from_xyz_quat(r[1:4], r[4:8]) for r in a])
+else:
+    t, T = run_lidar()
+if len(t) < 2:
+    sys.exit('odometry: no trajectory (fewer than two poses)')
+write_tum(os.path.join(OUT, 'trajectory.tum'), t, T)
+path_m = float(np.linalg.norm(np.diff(T[:, :3, 3], axis=0), axis=1).sum())
+print(f'{len(t)} poses over {t[-1] - t[0]:.1f} s, {path_m:.1f} m travelled')
+json.dump({'method': method, 'poses': len(t), 'seconds': float(t[-1] - t[0]), 'path_m': path_m}, open(os.path.join(OUT, 'summary.json'), 'w'), indent=1)
+loom.metric('path_m', round(path_m, 1))
