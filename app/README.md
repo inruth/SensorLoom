@@ -15,7 +15,7 @@ repository's GitHub Releases. It is the whole repo at that version plus `bin/loo
 `bin/loom-cli`, built on Ubuntu 22.04 (runs on glibc 2.35 or newer):
 
 ```bash
-tar xzf sensorloom-0.9.0-linux-x86_64.tar.gz && cd sensorloom-0.9.0-linux-x86_64
+tar xzf sensorloom-0.10.0-linux-x86_64.tar.gz && cd sensorloom-0.10.0-linux-x86_64
 ./setup.sh             # Python environments
 bin/loom-studio         # finds the modules next to it; no LOOM_ROOT needed
 ```
@@ -41,7 +41,7 @@ paths), so it is not in the repo.
 Bump `[workspace.package] version` in `Cargo.toml`, commit, then push a tag with that version:
 
 ```bash
-git tag -a v0.9.0 -m "Sensorloom Studio 0.9.0" && git push origin v0.9.0
+git tag -a v0.10.0 -m "Sensorloom Studio 0.10.0" && git push origin v0.10.0
 ```
 
 `.github/workflows/release.yml` checks the tag matches `Cargo.toml`, runs `app/release.sh` in an
@@ -80,8 +80,8 @@ push and pull request the same way, and checks that `bin/loom` and `loom-cli` pl
   environments, then every module with ✔ or what is missing and how to fix it. Checked in the
   background at startup; the tab shows ⚠ and a count when something is missing, and a fresh repo
   (no runs yet) opens on it. New run warns when the plan uses a step that is not set up.
-- **New run**: *What to make*: **From** (the recording: video file, LiDAR + IMU + 360 camera bag,
-  camera + IMU + GPS bag) → **To** (splat) → **Setup** (the camera or rig: a pipeline, or a pipeline
+- **New run**: *What to make*: **From** (the recording: video file, photos with
+  camera poses, sensor rig) → **To** (splat) → **Setup** (the camera or rig: a pipeline, or a pipeline
   with a camera preset, e.g. GoPro Wide under Video file). The lists
   come from the `[menu]` tables of `pipelines/*.toml` and `pipelines/presets/*.toml` (and the same
   folders under `local/`), so a new rig or camera shows up by adding its file. Then external inputs
@@ -100,7 +100,9 @@ push and pull request the same way, and checks that `bin/loom` and `loom-cli` pl
   side by side, best value per row in green: held-out PSNR / SSIM / LPIPS, training-view PSNR,
   beside-the-path PSNR and ghost share before and after cleanup, SfM images registered, map and
   mask fractions. Rows no ticked run has are hidden; every other node metric is under *All metrics*.
-  Below the table, a plain reading of each run's diagnostics (see below).
+  Warnings on top say when runs do not match (recording, held-out photos, image width, no scores);
+  with different held-out photos no run is marked best. Below the table, a plain reading of each
+  run's diagnostics (see below) and the held-out pictures: the photo next to every run's render.
 - **Modules**: categories in pipeline order; entries, inputs/outputs, progress patterns, params,
   and which profile overrides which param.
 

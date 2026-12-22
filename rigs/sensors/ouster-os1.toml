@@ -1,0 +1,7 @@
+# Range: how far it still sees dark surfaces (10 % reflectivity). Older revisions reach about half as far.
+[sensor_model]
+name      = "Ouster OS1 (Rev 7)"
+type      = "lidar"
+min_range = 0.5
+max_range = 90.0
+source    = "Ouster OS1 Rev 7 datasheet: 0.5 m minimum, 90 m at 10 % reflectivity"

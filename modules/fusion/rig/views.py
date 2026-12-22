@@ -1,14 +1,14 @@
 """Entry views: camera frames with poses from the trajectory -> COLMAP dataset, and the map coloured.
 
-For every camera: keep a frame whenever the camera has moved `frame_every_m` or turned
-`frame_every_deg` since the last kept one; undistort it to pinhole (fisheye: one view, 360: a
+A new capture moment starts whenever the rig has moved `frame_every_m` or turned `frame_every_deg`;
+every camera keeps one frame per moment, named after its number (front/00012.jpg); undistort it to pinhole (fisheye: one view, 360: a
 ring of views); pose = trajectory at the frame time x the camera's place on the rig. Then every
 map point takes the mean colour of the frames that see it (nearest surface only).
 """
 
 import json
-import math
 import os
+import shutil
 import sys
 
 import cv2
@@ -16,7 +16,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.environ['LOOM_ROOT'], 'lib'))
 import loom  # noqa: E402
-from rigfile import Trajectory, camera_frames, inv, load_resolved, open_bag, pinhole_views, read_ply, remap, sensors_of, write_colmap, write_ply  # noqa: E402
+from rigfile import Moments, Trajectory, camera_frames, inv, load_resolved, open_bag, pinhole_views, read_ply, remap, sensors_of, write_colmap, write_ply  # noqa: E402
 
 E = os.environ
 OUT = E['LOOM_OUT']
@@ -27,9 +27,11 @@ EQ_VIEWS, EQ_FOV = int(P('equirect_views')), float(P('equirect_fov'))
 MAX_FRAMES, MAX_PTS = int(P('max_frames')), int(P('max_points3d'))
 rj = load_resolved(E['LOOM_IN_RIG'])
 traj = Trajectory(E['LOOM_IN_TRAJECTORY'])
+moments = Moments(traj, EVERY_M, EVERY_DEG)
 xyz, _ = read_ply(E['LOOM_IN_MAP'])
 DS = os.path.join(OUT, 'dataset')
-os.makedirs(os.path.join(DS, 'images'), exist_ok=True)
+shutil.rmtree(DS, ignore_errors=True)  # a rerun leaves no pictures of the last one
+os.makedirs(os.path.join(DS, 'images'))
 
 col_sum = np.zeros((len(xyz), 3))
 col_n = np.zeros(len(xyz))
@@ -81,21 +83,15 @@ try:
             cid = len(cams) + 1
             cams[cid] = (size[0], size[1], K[0, 0], K[1, 1], K[0, 2], K[1, 2])
             plans[k] = (suffix, K, size, m1, m2, T_cam_view, cid, None if mask is None else remap(mask, m1, m2, size, nearest=True))
-        state = {'last': None}
+        state = {'pose': None, 'moment': None}
 
         def keep(t_raw, s=s, state=state):
-            """Kept when the camera moved frame_every_m or turned frame_every_deg since the last kept frame."""
+            """The camera's first frame of each capture moment."""
             t = t_raw + s['time_offset_s']
-            if not traj.covers(t):
+            m = moments.number(t)
+            if m is None or m == state['moment']:
                 return False
-            Twc0 = traj.poses(t)[0] @ s['T_base_sensor']
-            last = state['last']
-            if last is not None:
-                moved = np.linalg.norm(Twc0[:3, 3] - last[:3, 3])
-                turned = math.degrees(math.acos(np.clip((np.trace(last[:3, :3].T @ Twc0[:3, :3]) - 1) / 2, -1, 1)))
-                if moved < EVERY_M and turned < EVERY_DEG:
-                    return False
-            state['last'] = Twc0
+            state['pose'], state['moment'] = traj.poses(t)[0] @ s['T_base_sensor'], m
             return True
 
         kept = 0
@@ -106,10 +102,10 @@ try:
                 break
             if frame is None:
                 continue
-            Twc0 = state['last']
+            Twc0 = state['pose']
             for suffix, K, size, m1, m2, T_cam_view, cid, vmask in plans:
                 n_img += 1
-                name = f'{s["id"]}{"_" + suffix if suffix else ""}/{n_img:05d}.jpg'
+                name = f'{s["id"]}{"_" + suffix if suffix else ""}/{state["moment"]:05d}.jpg'
                 view = remap(frame, m1, m2, size)
                 Twc = Twc0 @ T_cam_view
                 os.makedirs(os.path.dirname(os.path.join(DS, 'images', name)), exist_ok=True)
@@ -138,7 +134,12 @@ pick = np.nonzero(seen)[0]
 if len(pick) > MAX_PTS:
     pick = np.random.default_rng(0).choice(pick, MAX_PTS, replace=False)
 write_colmap(os.path.join(DS, 'sparse', '0'), cams, imgs, xyz[pick], rgb[pick])
-print(f'{len(imgs)} images, {len(cams)} camera models; {seen.mean():.0%} of {len(xyz):,} map points seen by a camera')
-json.dump({'images': len(imgs), 'cameras': len(cams), 'map_points_coloured': float(seen.mean())}, open(os.path.join(OUT, 'summary.json'), 'w'), indent=1)
+print(f'{len(moments)} capture moments, {len(imgs)} images, {len(cams)} camera models; {seen.mean():.0%} of {len(xyz):,} map points seen by a camera')
+json.dump(
+    {'moments': len(moments), 'images': len(imgs), 'cameras': len(cams), 'map_points_coloured': float(seen.mean())},
+    open(os.path.join(OUT, 'summary.json'), 'w'),
+    indent=1,
+)
+loom.metric('moments', len(moments))
 loom.metric('images', len(imgs))
 loom.metric('map_coloured', round(float(seen.mean()), 3))

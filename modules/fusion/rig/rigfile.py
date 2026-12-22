@@ -185,6 +185,33 @@ class Trajectory:
         return np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(self.p, axis=0), axis=1))])
 
 
+class Moments:
+    """Capture moments shared by all cameras: a new one starts whenever the rig has moved `every_m`
+    or turned `every_deg` since the last one started. Each camera keeps its first picture of a
+    moment and names it after the moment's number, so a hold-out split takes every camera and
+    direction of a moment together."""
+
+    def __init__(self, traj, every_m, every_deg, step=0.02):
+        t = np.append(np.arange(traj.t[0], traj.t[-1], step), traj.t[-1])
+        T = traj.poses(t)
+        p, R = T[:, :3, 3], T[:, :3, :3]
+        cos = math.cos(math.radians(min(every_deg, 180.0)))
+        starts, last = [t[0]], 0
+        for k in range(1, len(t)):
+            moved = math.dist(p[k], p[last]) >= every_m
+            if moved or (np.sum(R[last] * R[k]) - 1) / 2 <= cos:
+                starts.append(t[k])
+                last = k
+        self.traj, self.starts = traj, np.array(starts)
+
+    def __len__(self):
+        return len(self.starts)
+
+    def number(self, t):
+        """The moment (1, 2, ...) at time t, or None outside the trajectory."""
+        return int(np.searchsorted(self.starts, t, side='right')) if self.traj.covers(t) else None
+
+
 def write_tum(path, t, T):
     with open(path, 'w') as f:
         for ti, Ti in zip(t, T):

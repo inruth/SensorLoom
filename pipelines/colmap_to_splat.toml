@@ -21,21 +21,28 @@ profiles = "auto"
 trainers = "gsplat"
 
 [[node]]
+id       = "upright"
+module   = "dataset.upright"
+optional = true
+enabled  = true                      # option "upright", on by default
+inputs   = { dataset = "$dataset" }
+
+[[node]]
 id       = "people"
 module   = "dataset.people_masks"
 optional = true                      # option "people"
-inputs   = { dataset = "$dataset" }
+inputs   = { dataset = ["upright.dataset", "$dataset"] }
 
 [[node]]
 id       = "split"
 module   = "dataset.holdout_split"
 optional = true                      # option "score"
-inputs   = { dataset = ["people.dataset", "$dataset"] }
+inputs   = { dataset = ["people.dataset", "upright.dataset", "$dataset"] }
 
 [[node]]
 id     = "train"
 slot   = "trainers"
-inputs = { dataset = ["split.train", "people.dataset", "$dataset"] }
+inputs = { dataset = ["split.train", "people.dataset", "upright.dataset", "$dataset"] }
 
 [[node]]
 id       = "render"
@@ -73,3 +80,9 @@ id    = "pose"
 label = "Refine camera poses"
 help  = "small pose corrections learned while training (gsplat)"
 set   = { train = { pose_opt = true } }
+
+[[option]]
+id     = "upright"
+label  = "Stand the scene upright"
+help   = "turn it so the splat opens with the floor level and the walls square; off = keep the source's own coordinates"
+enable = ["upright"]

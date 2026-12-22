@@ -3,6 +3,33 @@
 Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on the
 [Releases](https://github.com/inruth/sensorloom/releases) page.
 
+## 0.10.0 (2026-12-22)
+
+- **Meta Quest 3 / 3S captures**: new pipeline `quest_to_splat` (From *Meta Quest capture*) takes the
+  `.zip` of OpenQuestCapture or Quest Reality Capture. It uses the headset's own poses and depth
+  maps, so there is no SfM and rooms with blank walls work.
+- **Splats open upright**: a new step in every pipeline turns the scene so the floor is level at 0 and
+  the walls are square to the axes, whatever the source's coordinates. `--disable upright`, or
+  untick *Stand the scene upright*, keeps the source's own.
+- **New custom rig** replaces *Add rig*: after reading a recording, pick each sensor's **model**
+  (or Generic) and its settings are filled in; *Add my own…* saves a model to `local/sensors/`,
+  with a guide to finding its values. Shipped models: `rigs/sensors/`.
+- Positions have their own step with a guide, axis drawings and a *looks…* menu for camera angles.
+- The wizard measures from the recording whether an IMU reports g or m/s².
+- New run: every rig recording is under one entry, From *Sensor rig*, where you choose a saved rig
+  or start a new one. The camera + IMU + GPS entry is now its setup *One camera, no LiDAR*, which is
+  what it does.
+- **Fixed: held-out scores of rigs with several cameras or a 360 camera.** Rig views were numbered one
+  by one, so a 360 camera was only tested in one direction and other pictures of the same instant
+  stayed in training. All cameras now share capture moments, held out as a whole. Scores of earlier
+  `rig_to_splat` runs are not comparable with new ones.
+- `rig_to_splat` scores on held-out views by default (`--disable` turns a default step off).
+- **Finished steps are shared between runs**: a run that differs only in the trainer starts at
+  training. `--fresh`, or *Run every step again* in the app, runs everything.
+- Fixed: Inria 3DGS failed to start with no more iterations than `checkpoint_every` (5,000).
+- **Compare** warns when runs do not match and shows the held-out photo next to every run's render.
+- `fusion.rig` param `method` is a choice list (`auto`, `lio`, `lidar`).
+
 ## 0.9.0 (2026-12-21)
 
 - **One-line install**: `curl -fsSL .../scripts/install.sh | bash` downloads the newest release

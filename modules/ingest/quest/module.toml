@@ -1,0 +1,41 @@
+[module]
+id          = "ingest.quest"
+name        = "Meta Quest capture"
+category    = "ingest"
+select      = "one"
+description = "A Quest 3 / 3S capture (OpenQuestCapture or Quest Reality Capture, .zip or folder): both passthrough cameras with the headset's own poses, and its depth maps fused into a coloured point cloud. No SfM."
+
+[check]                  # what `loom doctor` and Sensorloom Studio's Setup screen verify
+imports = { gs = ["cv2", "numpy", "scipy", "pycolmap", "plyfile"] }
+hint    = "./setup.sh"
+
+[entries.main]
+run     = "import_quest.py"
+runtime = "gs"
+inputs  = { capture = "quest_capture" }
+outputs = { dataset = { type = "colmap_dataset", path = "dataset" }, points = { type = "point_cloud", path = "points.ply" } }
+
+[params.max_turn_deg_s]
+type = "float"
+default = 60.0
+help = "Leave out frames taken while the head turned faster than this (deg/s): they are blurred. 0 = keep all."
+
+[params.voxel]
+type = "float"
+default = 0.01
+help = "Point spacing of the fused depth cloud (m)."
+
+[params.max_depth]
+type = "float"
+default = 4.0
+help = "Ignore headset depth beyond this (m); it gets unreliable with distance."
+
+[params.min_seen]
+type = "int"
+default = 2
+help = "Keep a point only if this many depth maps saw it."
+
+[params.jpeg_quality]
+type = "int"
+default = 95
+help = "JPEG quality of the saved photos."

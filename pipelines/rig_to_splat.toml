@@ -1,19 +1,20 @@
 # Any sensor rig described in a rig file (docs/RIGS.md) -> splat. No code per rig.
 #   bin/loom pipeline pipelines/rig_to_splat.toml --input bag=data/in/<recording> --input rig=rigs/examples/<rig>.toml
-#       [--set rig_odometry.method=lidar] [--set rig_views.frame_every_m=0.5] [--enable score options ...]
+#       [--set rig_odometry.method=lidar] [--set rig_views.frame_every_m=0.5] [--enable people ...]
+# Held-out scores are on by default: --disable split --disable render --disable eval trains on every view.
 name        = "Sensor rig to splat"
 description = "A rig file and one recording: trajectory (LiDAR + IMU), LiDAR map, posed camera views, splat."
 
 [menu]                   # Sensorloom Studio New run: From -> To -> Setup
-from  = "Sensor rig recording (rig file)"
+from  = "Sensor rig"
 to    = "Splat"
-setup = "Rig file"
-help  = "LiDAR + cameras (+ IMU) described in a rig file; trajectory from LiDAR, poses for every camera"
+setup = "LiDAR + cameras (any rig)"
+help  = "pick a saved rig or make a new custom one below; trajectory from the LiDAR (and IMU), poses for every camera"
 order = 3
 
 [inputs]
-bag = { type = "ros2bag", help = "one recording of the rig (rosbag2 folder)" }
 rig = { type = "rig_file", help = "the rig file: sensors, topics, calibration (docs/RIGS.md)" }
+bag = { type = "ros2bag", help = "one recording of the rig (rosbag2 folder)" }
 
 [select]
 platform = "cuda13"
@@ -51,45 +52,55 @@ entry  = "check"
 inputs = { dataset = "rig_views.dataset", map = "rig_views.map" }
 
 [[node]]
+id       = "upright"
+module   = "dataset.upright"
+optional = true
+enabled  = true                      # option "upright", on by default
+inputs   = { dataset = "rig_views.dataset", points = "rig_views.map" }
+
+[[node]]
 id       = "people"
 module   = "dataset.people_masks"
 optional = true                      # option "people"
-inputs   = { dataset = "rig_views.dataset" }
+inputs   = { dataset = ["upright.dataset", "rig_views.dataset"] }
 
 [[node]]
 id       = "split"
 module   = "dataset.holdout_split"
-optional = true                      # option "score"
-inputs   = { dataset = ["people.dataset", "rig_views.dataset"] }
+optional = true
+enabled  = true                      # option "score", on by default
+inputs   = { dataset = ["people.dataset", "upright.dataset", "rig_views.dataset"] }
 
 [[node]]
 id       = "depth"
 module   = "dataset.lidar_depth"
 optional = true                      # option "depth"
-inputs   = { dataset = ["split.train", "people.dataset", "rig_views.dataset"], points = "rig_views.map" }
+inputs   = { dataset = ["split.train", "people.dataset", "upright.dataset", "rig_views.dataset"], points = ["upright.points", "rig_views.map"] }
 
 [[node]]
 id     = "train"
 slot   = "trainers"
-inputs = { dataset = ["depth.dataset", "split.train", "people.dataset", "rig_views.dataset"], init = "rig_views.map" }
+inputs = { dataset = ["depth.dataset", "split.train", "people.dataset", "upright.dataset", "rig_views.dataset"], init = ["upright.points", "rig_views.map"] }
 
 [[node]]
 id       = "cleanup"
 module   = "optimize.lidar_floater_cleanup"
 optional = true                      # option "cleanup"
-inputs   = { splat = "train.splat", map = "rig_views.map", cameras = ["split.train", "people.dataset", "rig_views.dataset"] }
+inputs   = { splat = "train.splat", map = ["upright.points", "rig_views.map"], cameras = ["split.train", "people.dataset", "upright.dataset", "rig_views.dataset"] }
 
 [[node]]
 id       = "render"
 slot     = "trainers"
 entry    = "render"
 optional = true
+enabled  = true                      # option "score", on by default
 inputs   = { model = "train.model", cameras = "split.test" }
 
 [[node]]
 id       = "eval"
 module   = "eval.masked_metrics"
 optional = true
+enabled  = true                      # option "score", on by default
 inputs   = { renders = "render.renders", test = "split.test" }
 
 [[option]]
@@ -122,3 +133,9 @@ id    = "exposure"
 label = "Exposure compensation"
 help  = "learned colour transform per training image (auto-exposure / white balance)"
 set   = { train = { exposure = true } }
+
+[[option]]
+id     = "upright"
+label  = "Stand the scene upright"
+help   = "turn it so the splat opens with the floor level and the walls square; off = keep the source's own coordinates"
+enable = ["upright"]

@@ -1,6 +1,6 @@
 """Entry scan: what is in a recording, and a first guess at the rig -> scan.json.
 
-Sensorloom Studio's Add rig wizard starts from this: every topic with its type, rate and frame,
+Sensorloom Studio's New custom rig wizard starts from this: every topic with its type, rate and frame,
 the static transforms, and a suggested sensor list (point clouds are LiDARs, Imu is an IMU,
 colour images and video streams are cameras; depth images, camera_info and others are left out). Nothing is
 decided here; the wizard shows it and the user changes it.
@@ -10,6 +10,8 @@ import json
 import os
 import re
 import sys
+
+import numpy as np
 
 sys.path.insert(0, os.path.join(os.environ['LOOM_ROOT'], 'lib'))
 import loom  # noqa: E402
@@ -30,6 +32,12 @@ def slug(topic):
         if p not in ('camera', 'cameras', 'sensors', 'sensor', 'color'):
             return re.sub(r'[^a-z0-9_]', '_', p.lower()) or 'sensor'
     return re.sub(r'[^a-z0-9_]', '_', parts[-1].lower()) if parts else 'sensor'
+
+
+def accel_size(reader, topic, n=200):
+    """Median size of an IMU's first accelerations: about 9.8 when it reports m/s², about 1 when it reports g."""
+    a = [[m.linear_acceleration.x, m.linear_acceleration.y, m.linear_acceleration.z] for _, m in messages(reader, topic, limit=n)]
+    return float(np.median(np.linalg.norm(a, axis=1))) if a else 0.0
 
 
 loom.stage('scan')
@@ -54,6 +62,8 @@ try:
                 if ty == INFO_MSG:
                     row['distortion_model'] = msg.distortion_model
                     row['has_intrinsics'] = bool(msg.k[0] > 0)
+                if ty == IMU_MSG:
+                    row['accel_size'] = round(accel_size(reader, t), 3)
                 if ty == LIDAR_MSG:
                     row['fields'] = [f.name for f in msg.fields]
         if ty == TF_MSG and t.endswith('tf_static'):
@@ -117,6 +127,8 @@ try:
         out['sensors'].append(s)
     for s in out['sensors']:
         s['frame'] = rows[s['topic']]['frame']
+        if s['type'] == 'imu':
+            s['accel_size'] = rows[s['topic']].get('accel_size', 0.0)
 finally:
     reader.close()
 

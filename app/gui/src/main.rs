@@ -75,7 +75,7 @@ fn main() -> eframe::Result {
                 st.tab = Tab::Runs;
             }
             if let (Ok(b), Some(sh)) = (std::env::var("LOOM_STUDIO_RIG_BAG"), st.shared.as_ref()) {
-                // the Add rig wizard on this recording, already reading it
+                // the New custom rig wizard on this recording, already reading it
                 st.rigs.start_with(&cc.egui_ctx, &sh.root, &b);
                 st.tab = Tab::Rigs;
             }
@@ -148,8 +148,10 @@ impl Studio {
     /// LOOM_STUDIO_SCREENSHOT=<file.ppm>: write the window to a PPM after LOOM_STUDIO_SCREENSHOT_FRAME
     /// frames (default 20) and quit; LOOM_STUDIO_TAB=new|setup|runs|rigs|addrig picks the tab, LOOM_STUDIO_RUN=<run dir>
     /// opens that run, LOOM_STUDIO_LOAD=<run dir> fills New run with its settings,
-    /// LOOM_STUDIO_RIG_BAG=<recording> opens Add rig on it
-    /// (LOOM_STUDIO_RIG_TEST: then save and test; LOOM_STUDIO_RIG_SHOW=<rig_check run>: show that test)
+    /// LOOM_STUDIO_RIG_BAG=<recording> opens New custom rig on it
+    /// (LOOM_STUDIO_RIG_TEST: then save and test; LOOM_STUDIO_RIG_SHOW=<rig_check run>: show that test;
+    /// LOOM_STUDIO_RIG_OPEN=guide,model: with the position guide / the sensor model form open;
+    /// LOOM_STUDIO_RIG_SCROLL=<points>: scrolled down)
     /// (docs and checks without a desktop screenshot tool).
     fn screenshot(&mut self, ctx: &eframe::egui::Context) {
         use eframe::egui;
@@ -329,8 +331,8 @@ impl eframe::App for Studio {
                 setup_view::ui(ui, sh);
             }
         }
-        if std::mem::take(&mut self.new_run.want_add_rig) {
-            self.rigs.open_wizard();
+        if let Some(bag) = self.new_run.want_add_rig.take() {
+            self.rigs.open_wizard_for(&bag);
             self.tab = Tab::Rigs;
         }
         for (name, child, log) in self.runs.started.drain(..) {

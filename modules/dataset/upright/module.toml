@@ -1,0 +1,20 @@
+[module]
+id          = "dataset.upright"
+name        = "Stand the scene upright"
+category    = "dataset"
+select      = "many"
+description = "Turn a colmap_dataset and its point clouds so the splat opens upright: floor level at 0, walls square to the axes. Up from the source if it knows, else from the cameras and level surfaces. Scale is kept."
+
+[check]                  # what `loom doctor` and Sensorloom Studio's Setup screen verify
+imports = { gs = ["pycolmap", "numpy", "scipy", "plyfile"] }
+hint    = "./setup.sh"
+
+[entries.main]
+run     = "upright.py"
+runtime = "gs"
+inputs  = { dataset = "colmap_dataset", points = "point_cloud?", init = "point_cloud?" }
+
+[entries.main.outputs]
+dataset = { type = "colmap_dataset", path = "dataset" }
+points  = { type = "point_cloud", path = "points.ply", optional = true }     # the inputs of the same name, turned
+init    = { type = "point_cloud", path = "init.ply", optional = true }

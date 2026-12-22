@@ -38,6 +38,8 @@ pub struct NewRun {
     slots: IndexMap<String, String>,
     preset: String,
     enable: Vec<String>,
+    /// run every step, also those an earlier run finished with the same settings
+    fresh: bool,
     /// node -> param -> text (only overridden params)
     sets: IndexMap<String, IndexMap<String, String>>,
     name: String,
@@ -52,8 +54,8 @@ pub struct NewRun {
     data_in: Vec<String>,
     /// rig files in local/rigs and rigs/examples (repo-relative)
     rig_files: Vec<String>,
-    /// "Add rig…" clicked: the app opens the Rigs tab's wizard
-    pub want_add_rig: bool,
+    /// "New custom rig…" clicked: the app opens the Rigs tab's wizard on this recording (may be empty)
+    pub want_add_rig: Option<String>,
     /// an open file or folder dialog for one input
     picking: Option<crate::pick::Picking>,
     children: Vec<(String, Child, PathBuf)>,
@@ -114,7 +116,7 @@ impl NewRun {
         // From groups by order, then their first appearance; setups keep file order, generic first
         let order: Vec<(String, i64)> = self.setups.iter().map(|s| (s.from.clone(), s.order)).collect();
         let rank = |f: &str| order.iter().filter(|(x, _)| x == f).map(|(_, o)| *o).min().unwrap_or(100);
-        self.setups.sort_by_key(|s| (rank(&s.from), s.from.clone(), s.to.clone(), !s.preset.is_empty()));
+        self.setups.sort_by_key(|s| (rank(&s.from), s.from.clone(), s.order, s.to.clone(), !s.preset.is_empty()));
     }
 
     /// The Setup the form is on: this pipeline with this preset, else this pipeline alone.
@@ -191,9 +193,17 @@ impl NewRun {
             select: self.slots.clone(),
             sets: self.sets.iter().flat_map(|(n, ps)| ps.iter().map(move |(k, v)| format!("{n}.{k}={v}"))).collect(),
             enable: self.enable.clone(),
+            disable: self
+                .pipeline
+                .iter()
+                .flat_map(|p| &p.nodes)
+                .filter(|n| n.optional && n.enabled && !self.enable.contains(&n.id))
+                .map(|n| n.id.clone())
+                .collect(),
             preset: Some(self.preset.clone()).filter(|x| !x.is_empty()),
             name: Some(self.name.trim().to_string()).filter(|x| !x.is_empty()),
             from: None,
+            fresh: self.fresh,
         })
     }
 
@@ -220,7 +230,14 @@ impl NewRun {
                 self.slots.insert(k, short(&v).to_string());
             }
         }
-        self.enable = req.enable;
+        // steps the pipeline has on by default stay on unless the request switched them off
+        self.enable.retain(|id| !req.disable.contains(id));
+        for id in req.enable {
+            if !self.enable.contains(&id) {
+                self.enable.push(id);
+            }
+        }
+        self.fresh = req.fresh;
         self.preset = req.preset.unwrap_or_default();
         for s in req.sets {
             if let Some((node, rest)) = s.split_once('.') {
@@ -459,13 +476,35 @@ impl NewRun {
         }
         let mut want_pick: Option<(String, bool, String)> = None;
         let picking = self.picking.as_ref().map(|p| p.key.clone());
+        let bag = self.inputs.get("bag").map(|v| v.trim().to_string()).unwrap_or_default();
         egui::Grid::new("inputs").num_columns(4).spacing([10.0, 6.0]).show(ui, |ui| {
             for (name, spec) in &pl.inputs {
                 ui.label(RichText::new(name).strong()).on_hover_text(&spec.help);
                 ui.label(RichText::new(format!("{}{}", spec.kind, if spec.optional { " (optional)" } else { "" })).weak());
                 let v = self.inputs.entry(name.clone()).or_default();
                 ui.horizontal(|ui| {
-                    if ui.add(egui::TextEdit::singleline(v).desired_width(520.0).hint_text(&spec.help)).changed() {
+                    let is_rig = spec.kind.trim_end_matches('?') == "rig_file";
+                    if is_rig {
+                        // a saved rig, or a new one
+                        let shown = if v.trim().is_empty() { "Choose a rig" } else { v.as_str() }.to_string();
+                        egui::ComboBox::from_id_salt(("rig", name)).width(512.0).selected_text(shown).show_ui(ui, |ui| {
+                            if ui
+                                .selectable_label(false, RichText::new("New custom rig…").strong())
+                                .on_hover_text("Describe a rig, starting from one of its recordings")
+                                .clicked()
+                            {
+                                self.want_add_rig = Some(bag.clone());
+                            }
+                            ui.separator();
+                            for f in &self.rig_files {
+                                let label = if f.starts_with("local/") { f.clone() } else { format!("{f}  (example)") };
+                                if ui.selectable_label(v == f, label).clicked() {
+                                    *v = f.clone();
+                                    changed = true;
+                                }
+                            }
+                        });
+                    } else if ui.add(egui::TextEdit::singleline(v).desired_width(520.0).hint_text(&spec.help)).changed() {
                         changed = true;
                     }
                     if crate::pick::tool().is_some() {
@@ -485,25 +524,7 @@ impl NewRun {
                             want_pick = Some((name.clone(), folder, format!("{name}: {}", spec.help)));
                         }
                     }
-                    if spec.kind.trim_end_matches('?') == "rig_file" {
-                        ui.menu_button("rigs", |ui| {
-                            if self.rig_files.is_empty() {
-                                ui.label("no rig files in local/rigs or rigs/examples (docs/RIGS.md)");
-                            }
-                            for f in &self.rig_files {
-                                if ui.button(f).clicked() {
-                                    *v = f.clone();
-                                    changed = true;
-                                    ui.close();
-                                }
-                            }
-                            ui.separator();
-                            if ui.button("Add rig…").clicked() {
-                                self.want_add_rig = true;
-                                ui.close();
-                            }
-                        });
-                    } else {
+                    if !is_rig {
                         ui.menu_button("data/in", |ui| {
                             if self.data_in.is_empty() {
                                 ui.label("data/in is empty");
@@ -688,6 +709,8 @@ impl NewRun {
         };
         egui::CollapsingHeader::new(RichText::new(title).heading()).id_salt("advanced").default_open(nedits > 0).show(ui, |ui| {
         ui.label(RichText::new("Not needed for a first run: the choices above set these. Values show where they come from: default < profile < pipeline < preset < set (your edit).").weak());
+        ui.checkbox(&mut self.fresh, "Run every step again")
+            .on_hover_text("Normally steps an earlier run finished with the same settings and inputs are reused, so another trainer starts right away on the same images. Training and scoring always run.");
         let plan_nodes = match &self.plan {
             Some(Ok(p)) => Some(p.nodes.clone()),
             _ => self.last_good.clone(),

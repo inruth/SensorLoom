@@ -5,11 +5,11 @@ name        = "My rig"
 description = "Posed images and a point cloud from fusion.myrig, one trainer, masked eval."
 
 [menu]                   # Sensorloom Studio New run: From -> To -> Setup
-from  = "LiDAR + IMU + camera bag"
+from  = "Sensor rig"
 to    = "Splat"
 setup = "My rig"
 help  = "poses and map from fusion.myrig"
-order = 2
+order = 4
 
 [inputs]
 bag = { type = "ros2bag", help = "one recording of the rig" }
@@ -26,20 +26,27 @@ slot   = "fusion"
 inputs = { bag = "$bag" }
 
 [[node]]
+id       = "upright"
+module   = "dataset.upright"
+optional = true
+enabled  = true                      # option "upright", on by default
+inputs   = { dataset = "rig.dataset", points = "rig.map" }
+
+[[node]]
 id     = "split"
 module = "dataset.holdout_split"
-inputs = { dataset = "rig.dataset" }
+inputs = { dataset = ["upright.dataset", "rig.dataset"] }
 
 [[node]]
 id       = "depth"
 module   = "dataset.lidar_depth"
 optional = true
-inputs   = { dataset = "split.train", points = "rig.map" }
+inputs   = { dataset = "split.train", points = ["upright.points", "rig.map"] }
 
 [[node]]
 id     = "train"
 slot   = "trainers"
-inputs = { dataset = ["depth.dataset", "split.train"], init = "rig.map" }
+inputs = { dataset = ["depth.dataset", "split.train"], init = ["upright.points", "rig.map"] }
 
 [[node]]
 id     = "render"
@@ -51,3 +58,9 @@ inputs = { model = "train.model", cameras = "split.test" }
 id     = "eval"
 module = "eval.masked_metrics"
 inputs = { renders = "render.renders", test = "split.test" }
+
+[[option]]
+id     = "upright"
+label  = "Stand the scene upright"
+help   = "turn it so the splat opens with the floor level and the walls square; off = keep the source's own coordinates"
+enable = ["upright"]

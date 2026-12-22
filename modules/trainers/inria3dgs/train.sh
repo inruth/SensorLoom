@@ -33,7 +33,7 @@ if [[ -n "$LOOM_P_START_CHECKPOINT" ]]; then
 else
   rm -f "$MODEL"/chkpnt*.pth
 fi
-if (( LOOM_P_CHECKPOINT_EVERY > 0 )); then
+if (( LOOM_P_CHECKPOINT_EVERY > 0 && LOOM_P_CHECKPOINT_EVERY < LOOM_P_ITERATIONS )); then
   ARGS+=(--checkpoint_iterations $(seq "$LOOM_P_CHECKPOINT_EVERY" "$LOOM_P_CHECKPOINT_EVERY" $((LOOM_P_ITERATIONS - 1))))
 fi
 # shellcheck disable=SC2206

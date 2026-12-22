@@ -36,6 +36,10 @@ camera. Scores for all three trainers: [docs/GUIDE.md](docs/GUIDE.md#sample-resu
 Then try your own: From *Video file*, choose a video, Start run. Walk slowly around the subject
 while filming; 1-3 minutes of video is plenty.
 
+A **Meta Quest 3 / 3S** works too: record with OpenQuestCapture or Quest Reality Capture and choose
+the `.zip` under From *Meta Quest capture*. The headset's own poses and depth are used, so COLMAP is
+not needed. Turn your head slowly while recording.
+
 The **Setup** tab says what is missing on this machine and how to fix it. The GPU profile is
 picked from your card's memory; the trainer, camera preset and the options under *Advanced*
 can stay as they are for a first run.
@@ -77,7 +81,8 @@ bin/loom pipeline pipelines/rig_to_splat.toml --input bag=<recording> --input ri
 ```
 
 It works out the trajectory (LiDAR + IMU), builds the LiDAR map, poses every camera frame and
-draws the map over a few frames so you can check the calibration by eye. `docs/RIGS.md` has the
+draws the map over a few frames so you can check the calibration by eye. In the app, **Rigs** >
+**New custom rig** makes the rig file from a recording: pick each sensor's model, or add your own. `docs/RIGS.md` has the
 rig file format and a worked example (`rigs/examples/smapper-light.toml`, on a public dataset).
 
 Keep your rig files in `local/rigs/` (ignored by git). Rigs that need their own code get a

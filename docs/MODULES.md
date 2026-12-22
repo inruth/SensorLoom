@@ -9,7 +9,7 @@ to know what is inside a module.
 modules/
 ├── platform/   cuda13                      select: one     toolchain + Python runtimes built for it
 ├── profiles/   rtx4060 vram12 vram16 rtx4090  one         GPU profile (8/12/16/24 GB); only the chosen one is loaded
-├── ingest/     video  ros2bag              select: one     raw input  -> image_set
+├── ingest/     video  ros2bag  quest       select: one     raw input  -> image_set (quest: colmap_dataset)
 ├── slam/       loop2d                      select: many    ros2bag + LiDAR trajectory -> loop-closed trajectory
 ├── sfm/        colmap                      select: one     image_set  -> colmap_dataset
 ├── dataset/    holdout_split               select: many    colmap_dataset -> train / test
@@ -251,13 +251,28 @@ died; show it as interrupted.
 **`data/out/<run>/run.json`** (pipeline runs) records everything needed to repeat the run:
 the command line, a copy of the pipeline file (`pipeline.toml`) and its sha256, git commit /
 branch / dirty flag, host and GPU, platform, profile, slot selections, preset, enabled nodes,
-`--from`, `--set` values, external inputs, and per node: module, entry, resolved inputs, **fully
+`--disable`, `--from`, `--set` values, external inputs, and per node: module, entry, resolved inputs, **fully
 resolved params**, state (`pending`, `running`, `ok`, `failed`, `cancelled`, `not_run`, `reused`
-(skipped by `--from`, files reused), `disabled` (optional, not enabled)) and the path of its
+(files reused: skipped by `--from`, or shared with an earlier run, then `reused_from` names it), `disabled` (optional, not enabled)) and the path of its
 status file. A `--from` rerun keeps the previous record as `run.<timestamp>.json`.
+
+**Standing upright.** `dataset.upright` turns poses and point clouds together before training, so
+every splat opens upright (x right, y down, z forward; floor at 0). It is on by default in every
+pipeline; give a new pipeline the same node after its dataset, and read its `points` output wherever
+the source's cloud was used. It works out which way is up; a source that knows it (gravity) can
+write `world.json` next to `images/`: `{"up": [x, y, z]}` in the dataset's own coordinates.
 
 Every node is resolved (module, inputs, params, script exists, progress regexes compile) before
 the first one starts, so a configuration error fails at once instead of after training.
+
+**Sharing finished steps.** Before a run starts, every step gets a `key` from its module, params,
+runtime command, the code in the module's folder and `lib/`, its external inputs and the keys of
+the steps it reads from. If an earlier run finished a step with the same key, the new run's
+`<node>/` is a link to that folder and the step does not run. Trainers, `eval` modules and
+everything after them always run. Files over 4 MB count by size and time, smaller ones by content;
+code in `vendor/` and installed packages do not count, so use `--fresh` (in the app: Advanced,
+*Run every step again*) after changing those. Keep a run's folder while others link to it; the
+runner refuses to rerun a step in place that another run uses.
 
 **Stopping**: each entry runs in its own process group (session). To stop, send `SIGTERM` to the
 group (`killpg`), then `SIGKILL` after the entry's `stop_grace` (default 15 s). This reaches every
@@ -273,6 +288,7 @@ they are expected to lose their partial output.
 | Type | On disk |
 |---|---|
 | `video` | one video file |
+| `quest_capture` | Meta Quest 3 / 3S capture (OpenQuestCapture, Quest Reality Capture): its `.zip` or the folder with `hmd_poses.csv` |
 | `ros2bag` | rosbag2 folder (`metadata.yaml` + `.mcap`/`.db3`) |
 | `image_set` | folder: `images/**` (+ optional `masks/<image relpath>.png`, 255 = keep) + `frames.csv` (name, timestamp) |
 | `colmap_dataset` | folder: `images/**`, `sparse/0/{cameras,images,points3D}.{bin,txt}`, optional `masks/<image relpath>.png` (COLMAP mask convention, 255 = keep), optional `sparse/0/points3D.ply` |
@@ -322,16 +338,16 @@ recording), **To** (what it makes), **Setup** (the camera or rig). A preset with
 
 ```toml
 [menu]
-from  = "LiDAR + IMU + 360 camera bag"
+from  = "Sensor rig"
 to    = "Splat"
 setup = "My rig: 360 camera + LiDAR"
 help  = "LiDAR poses and map, rig SfM; fusion.myrig"
-order = 2                                # sort key of the From groups
+order = 4                                # sort key of the From groups, and of the setups in one
 # in a preset: from + setup + pipeline = "video_to_splat"
 ```
 
-A new sensor rig = a `fusion/<rig>` module + a pipeline (both in `local/`, see "Local overlay") whose `[menu]` has the rig's `from` (an
-existing one, e.g. "LiDAR + IMU + 360 camera bag", or a new one) and its own `setup`.
+A new sensor rig = a `fusion/<rig>` module + a pipeline (both in `local/`, see "Local overlay") whose `[menu]` has `from = "Sensor rig"`
+and its own `setup`.
 
 **Options.** `[[option]]` tables name a switch over the pipeline, shown in the GUI under
 "Reconstruction options". One option = optional nodes to enable + node params to set; nothing

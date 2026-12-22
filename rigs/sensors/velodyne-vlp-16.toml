@@ -1,0 +1,6 @@
+[sensor_model]
+name      = "Velodyne VLP-16 (Puck)"
+type      = "lidar"
+min_range = 0.9
+max_range = 100.0
+source    = "Velodyne datasheet: up to 100 m; Clearpath specification table: 0.9 m minimum"

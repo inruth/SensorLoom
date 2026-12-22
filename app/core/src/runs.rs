@@ -135,6 +135,110 @@ pub fn metrics(d: &RunDetail) -> indexmap::IndexMap<String, f64> {
     m
 }
 
+/// A finished scoring step's own files: (test photos folder, renders folder, per-view PSNR by image name).
+#[derive(Debug, Clone, Default)]
+pub struct HeldOut {
+    pub photos: PathBuf,
+    pub renders: PathBuf,
+    /// image name relative to `photos` -> PSNR
+    pub views: indexmap::IndexMap<String, f64>,
+}
+
+impl HeldOut {
+    pub fn photo(&self, name: &str) -> PathBuf {
+        self.photos.join(name)
+    }
+    pub fn render(&self, name: &str) -> PathBuf {
+        self.renders.join(name).with_extension("png")
+    }
+}
+
+/// What the run's `eval` node scored; None without one.
+pub fn held_out(d: &RunDetail) -> Option<HeldOut> {
+    let (n, _) = d.nodes.iter().find(|(n, st)| n["id"] == "eval" && st.as_ref().is_some_and(|s| s["state"] == "ok"))?;
+    let rows = read_json(&d.dir.join("eval/per_view.json"))?;
+    let views = rows.as_array()?.iter().filter_map(|r| Some((r["image"].as_str()?.to_string(), r["psnr"].as_f64()?))).collect();
+    // recorded as absolute paths; a run folder that was moved still has them at the same place inside
+    let inside = |k: &str| {
+        let p = PathBuf::from(n["inputs"][k].as_str().unwrap_or(""));
+        let mark = format!("/data/out/{}/", d.record["name"].as_str().unwrap_or(""));
+        match p.to_string_lossy().split_once(&mark) {
+            Some((_, rest)) if !p.exists() => d.dir.join(rest),
+            _ => p,
+        }
+    };
+    Some(HeldOut { photos: inside("test").join("images"), renders: inside("renders"), views })
+}
+
+fn eval_metric(d: &RunDetail, k: &str) -> Option<J> {
+    let st = d.nodes.iter().find(|(n, _)| n["id"] == "eval")?.1.as_ref()?;
+    st.get("metrics")?.get(k).cloned()
+}
+
+/// Why runs cannot be compared by their scores.
+#[derive(Debug, Default, PartialEq)]
+pub struct Mismatch {
+    pub notes: Vec<String>,
+    /// the held-out photos differ: no run is "best"
+    pub scores: bool,
+}
+
+pub fn mismatch(runs: &[&RunDetail]) -> Mismatch {
+    let mut out = Mismatch::default();
+    if runs.len() < 2 {
+        return out;
+    }
+    let name = |d: &RunDetail| d.record["name"].as_str().unwrap_or("?").to_string();
+    let mut inputs: Vec<&String> = vec![];
+    for k in runs.iter().filter_map(|d| d.record["inputs"].as_object()).flat_map(|m| m.keys()) {
+        if !inputs.contains(&k) {
+            inputs.push(k);
+        }
+    }
+    for k in inputs {
+        // by file name: the same recording may have been moved between runs
+        let mut v: Vec<String> =
+            runs.iter().map(|d| d.record["inputs"][k.as_str()].as_str().map_or("none", |p| p.rsplit('/').next().unwrap_or(p)).to_string()).collect();
+        v.sort();
+        v.dedup();
+        if v.len() > 1 {
+            out.notes.push(format!("Different {k}: {}.", v.join(", ")));
+        }
+    }
+    let (scored, unscored): (Vec<&RunDetail>, Vec<&RunDetail>) = runs.iter().partition(|d| eval_metric(d, "psnr").is_some());
+    if !unscored.is_empty() {
+        let names: Vec<String> = unscored.iter().map(|d| name(d)).collect();
+        out.notes.push(format!("No held-out scores: {}. Scoring was off or did not finish.", names.join(", ")));
+    }
+    let sets: Vec<Option<J>> = scored.iter().map(|d| eval_metric(d, "test_set")).collect();
+    let differ = if sets.iter().all(Option::is_some) {
+        sets.windows(2).any(|w| w[0] != w[1])
+    } else {
+        // runs from before the id was recorded: the names have to do
+        let names: Vec<Vec<String>> = scored
+            .iter()
+            .map(|d| {
+                let mut v: Vec<String> = held_out(d).map(|h| h.views.into_keys().collect()).unwrap_or_default();
+                v.sort();
+                v
+            })
+            .collect();
+        names.windows(2).any(|w| w[0] != w[1])
+    };
+    if differ {
+        out.scores = true;
+        out.notes.push("These runs were scored on different held-out photos or masks, so their scores cannot be compared.".into());
+    }
+    let mut widths: Vec<i64> = scored.iter().filter_map(|d| eval_metric(d, "width")?.as_i64()).collect();
+    widths.sort();
+    widths.dedup();
+    if widths.len() > 1 {
+        let w: Vec<String> = widths.iter().map(|w| format!("{w} px")).collect();
+        out.notes.push(format!("Scored at different image widths ({}): smaller pictures usually score higher.", w.join(", ")));
+    }
+    out
+}
+
 /// Which way a metric is better, for highlighting the best run.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Better {
@@ -147,6 +251,8 @@ pub enum Better {
 /// Rows of the run comparison: (group, label, `node.metric`, better). Rows no compared run has
 /// are hidden, so this fits every pipeline that names its nodes eval / train / ...
 pub const HEADLINE: &[(&str, &str, &str, Better)] = &[
+    ("Held-out views", "photos", "eval.n", Better::Neither),
+    ("Held-out views", "scored width (px)", "eval.width", Better::Neither),
     ("Held-out views", "PSNR", "eval.psnr", Better::Higher),
     ("Held-out views", "PSNR colour-corrected", "eval.psnr_cc", Better::Higher),
     ("Held-out views", "PSNR worst 5 %", "eval.psnr_p5", Better::Higher),
@@ -202,6 +308,25 @@ mod tests {
 
     fn m(kv: &[(&str, f64)]) -> indexmap::IndexMap<String, f64> {
         kv.iter().map(|(k, v)| (k.to_string(), *v)).collect()
+    }
+
+    fn run(name: &str, bag: &str, metrics: J) -> RunDetail {
+        let record = serde_json::json!({"name": name, "inputs": {"bag": bag}});
+        let nodes = vec![(serde_json::json!({"id": "eval"}), Some(serde_json::json!({"state": "ok", "metrics": metrics})))];
+        RunDetail { dir: PathBuf::from("/nonexistent"), record, state: "ok".into(), nodes }
+    }
+
+    #[test]
+    fn mismatched_runs_are_named() {
+        let ok = |set: &str, w: i64| serde_json::json!({"psnr": 25.0, "test_set": set, "width": w});
+        let (a, b) = (run("a", "/x/walk", ok("set-1", 960)), run("b", "/moved/walk", ok("set-1", 960)));
+        assert_eq!(mismatch(&[&a, &b]), Mismatch::default());
+        assert_eq!(mismatch(&[&a]), Mismatch::default());
+        let other = mismatch(&[&a, &run("c", "/x/stairs", ok("set-2", 1200))]);
+        assert!(other.scores && other.notes.len() == 3, "{other:?}");
+        assert!(other.notes[0].contains("stairs, walk") && other.notes[2].contains("960 px, 1200 px"), "{other:?}");
+        let unscored = mismatch(&[&a, &run("d", "/x/walk", serde_json::json!({}))]);
+        assert!(!unscored.scores && unscored.notes.len() == 1 && unscored.notes[0].contains(": d."), "{unscored:?}");
     }
 
     #[test]

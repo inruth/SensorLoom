@@ -6,6 +6,7 @@ Images are read and resized on worker threads while the GPU scores the previous 
 runs on the GPU.
 """
 
+import hashlib
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
@@ -28,6 +29,18 @@ img_root = os.path.join(TEST, 'images')
 files = []
 for r, _, fs in os.walk(img_root, followlinks=True):
     files += [os.path.relpath(os.path.join(r, f), img_root) for f in sorted(fs)]
+
+
+def test_set_id():
+    """Same photos, names and masks -> same id. Scores are only comparable between runs that share it."""
+    h = hashlib.sha256()
+    for rel in sorted(files):
+        for p in (os.path.join(img_root, rel), os.path.join(TEST, 'masks', rel + '.png')):
+            h.update(rel.encode())
+            if os.path.exists(p):
+                with open(p, 'rb') as f:
+                    h.update(hashlib.sha256(f.read()).digest())
+    return 'set-' + h.hexdigest()[:12]
 
 
 def load(rel):
@@ -70,7 +83,7 @@ def score(rel, pr, gt, m):
     return row
 
 
-rows, AHEAD = [], 8
+rows, widths, AHEAD = [], [], 8
 with ThreadPoolExecutor(4) as pool:  # reads ahead while the GPU works
     pending = [pool.submit(load, f) for f in files[:AHEAD]]
     for k in range(len(files)):
@@ -78,6 +91,7 @@ with ThreadPoolExecutor(4) as pool:  # reads ahead while the GPU works
         if k + AHEAD < len(files):
             pending.append(pool.submit(load, files[k + AHEAD]))
         loom.progress(len(rows), len(files), 'images')
+        widths.append(item[1].shape[1])
         rows.append(score(*item))
 
 
@@ -105,6 +119,8 @@ json.dump({'renders': REN, 'test': TEST, **summary}, open(os.path.join(OUT, 'sum
 for k in ('n', 'psnr', 'psnr_p5', 'psnr_cc', 'ssim', 'lpips'):
     if k in summary['all']:
         loom.metric(k, round(summary['all'][k], 4))
+loom.metric('width', max(widths))
+loom.metric('test_set', test_set_id())
 print(f'{"group":<10}{"n":>6}{"PSNR":>8}{"p5":>7}{"min":>7}{"PSNRcc":>8}{"SSIM":>8}{"LPIPS":>8}')
 for k, s in summary.items():
     print(

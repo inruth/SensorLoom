@@ -78,7 +78,14 @@ pub fn prepare_entry(
     for (k, rt) in &ctx.runtimes {
         env.insert(format!("LOOM_PY_{}", k.to_uppercase()), rt.python.clone());
     }
-    let inputs: IndexMap<String, String> = inputs.iter().map(|(k, v)| (k.clone(), s(&resolve(v)))).collect();
+    // Files of this run keep their path inside the run folder: a step may be a link to an earlier
+    // run's (share.rs) that is replaced before it runs again.
+    let run_dir = node.and_then(|_| out_dir.parent());
+    let at = |v: &str| match run_dir.and_then(|r| Some((r, Path::new(v).strip_prefix(r).ok()?))) {
+        Some((r, inside)) => resolve(r).join(inside),
+        None => resolve(v),
+    };
+    let inputs: IndexMap<String, String> = inputs.iter().map(|(k, v)| (k.clone(), s(&at(v)))).collect();
     for (k, v) in &inputs {
         env.insert(format!("LOOM_IN_{}", k.to_uppercase()), v.clone());
     }

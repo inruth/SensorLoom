@@ -1,0 +1,5 @@
+[sensor_model]
+name        = "RealSense built-in IMU"
+type        = "imu"
+accel_scale = 1.0                        # reports m/s²
+source      = "measured: 9.80 at rest in SMapper Light IN_SMALL_01"

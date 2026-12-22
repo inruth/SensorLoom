@@ -6,9 +6,9 @@ name        = "ROS 2 bag to splat"
 description = "Frames from one camera topic of any bag, COLMAP poses, one trainer."
 
 [menu]                   # Sensorloom Studio New run: From -> To -> Setup
-from  = "Camera + IMU + GPS bag"         # placeholder name until the phone rig exists
+from  = "Sensor rig"
 to    = "Splat"
-setup = "Generic (any camera topic)"
+setup = "One camera, no LiDAR (COLMAP poses)"
 help  = "uses only the camera topic for now (COLMAP poses); IMU / GPS not used yet"
 order = 4
 
@@ -31,21 +31,28 @@ module = "sfm.colmap"
 inputs = { images = "frames.images" }
 
 [[node]]
+id       = "upright"
+module   = "dataset.upright"
+optional = true
+enabled  = true                      # option "upright", on by default
+inputs   = { dataset = "sfm.dataset" }
+
+[[node]]
 id       = "people"
 module   = "dataset.people_masks"
 optional = true                      # option "people"
-inputs   = { dataset = "sfm.dataset" }
+inputs   = { dataset = ["upright.dataset", "sfm.dataset"] }
 
 [[node]]
 id       = "split"
 module   = "dataset.holdout_split"
 optional = true
-inputs   = { dataset = ["people.dataset", "sfm.dataset"] }
+inputs   = { dataset = ["people.dataset", "upright.dataset", "sfm.dataset"] }
 
 [[node]]
 id     = "train"
 slot   = "trainers"
-inputs = { dataset = ["split.train", "people.dataset", "sfm.dataset"] }   # train views only when the split is enabled
+inputs = { dataset = ["split.train", "people.dataset", "upright.dataset", "sfm.dataset"] }   # train views only when the split is enabled
 
 [[node]]
 id       = "render"
@@ -79,3 +86,9 @@ id    = "pose"
 label = "Refine camera poses"
 help  = "small pose corrections learned while training (gsplat)"
 set   = { train = { pose_opt = true } }
+
+[[option]]
+id     = "upright"
+label  = "Stand the scene upright"
+help   = "turn it so the splat opens with the floor level and the walls square; off = keep the source's own coordinates"
+enable = ["upright"]

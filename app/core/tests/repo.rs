@@ -55,8 +55,29 @@ fn optional_nodes_rewire_inputs() {
     let off = plan_with_gpu(&mods, &req("video_to_splat.toml", &[("trainers", "3dgut")], &[], &[]), &gpu).unwrap();
     let on = plan_with_gpu(&mods, &req("video_to_splat.toml", &[("trainers", "3dgut")], &[], &["split"]), &gpu).unwrap();
     let ds = |p: &loom_core::plan::Plan| p.nodes.iter().find(|n| n.id == "train").unwrap().job.as_ref().unwrap().inputs["dataset"].clone();
-    assert!(ds(&off).ends_with("sfm/dataset"));
+    assert!(ds(&off).ends_with("upright/dataset"));
+    let own = Request { disable: vec!["upright".into()], ..req("video_to_splat.toml", &[("trainers", "3dgut")], &[], &[]) };
+    assert!(ds(&plan_with_gpu(&mods, &own, &gpu).unwrap()).ends_with("sfm/dataset"));
     assert!(ds(&on).ends_with("split/train"));
+}
+
+#[test]
+fn rig_runs_are_scored_unless_switched_off() {
+    let mods = Modules::load(&root()).unwrap();
+    let d = std::env::temp_dir().join(format!("loom_core_bag_{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(d.join("metadata.yaml"), "").unwrap();
+    let mut r = req("rig_to_splat.toml", &[], &[], &[]);
+    r.inputs =
+        [("bag", d.clone()), ("rig", root().join("rigs/examples/smapper-light.toml"))].map(|(k, v)| (k.into(), v.display().to_string())).into_iter().collect();
+    let on = |r: &Request| {
+        let p = plan_with_gpu(&mods, r, &|| "RTX 4060".into()).unwrap();
+        ["split", "render", "eval"].map(|id| p.nodes.iter().any(|n| n.id == id && n.job.is_some()))
+    };
+    assert_eq!(on(&r), [true; 3]);
+    r.disable = ["split", "render", "eval"].map(String::from).to_vec();
+    assert_eq!(on(&r), [false; 3]);
+    std::fs::remove_dir_all(&d).unwrap();
 }
 
 #[test]
@@ -76,6 +97,7 @@ fn input_kinds() {
     let mp4 = video();
     assert!(check("video", &mp4).is_none());
     assert!(check("ros2bag", &mp4).unwrap().starts_with("not a ros2bag"));
+    assert!(check("quest_capture", &mp4).unwrap().starts_with("not a Quest capture"));
     assert!(check("point_cloud", &mp4).unwrap().contains(".ply"));
     assert!(check("tum_trajectory", &mp4).is_some());
     assert!(check("video", r.to_str().unwrap()).is_some());
@@ -207,4 +229,35 @@ fn profile_by_name_then_vram() {
         assert_eq!(ctx.env.get("TORCH_CUDA_ARCH_LIST").map(String::as_str), Some("8.6"));
     }
     assert_eq!(loom_core::util::GpuInfo::parse("A, B GPU, 8188, 8.9").name, "A, B GPU");
+}
+
+#[test]
+fn sensor_models() {
+    use loom_core::sensors::{load, save, Spec};
+    let (shipped, errors) = load(&root());
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(shipped.iter().any(|m| m.name == "Ouster OS0"));
+    assert!(shipped.iter().all(|m| !m.source.is_empty()), "every shipped model says where its values come from");
+
+    let d = std::env::temp_dir().join(format!("loom_core_sensors_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    let specs = [
+        ("My \"best\" LiDAR", Spec::Lidar { min_range: 0.5, max_range: 60.0 }),
+        ("My IMU", Spec::Imu { accel_scale: 9.80665 }),
+        ("My 360", Spec::Camera { lens: "equirect".into(), axes: "ros".into() }),
+    ];
+    for (name, spec) in &specs {
+        save(&d, name, spec, "measured").unwrap();
+    }
+    let (got, errors) = load(&d);
+    assert!(errors.is_empty(), "{errors:?}");
+    for (name, spec) in &specs {
+        assert!(got.iter().any(|m| m.name == *name && m.spec == *spec && m.own), "{name}");
+    }
+    assert!(save(&d, "my imu", &specs[1].1, "").unwrap_err().0.contains("already"));
+    assert!(save(&d, "Bad", &Spec::Lidar { min_range: 5.0, max_range: 1.0 }, "").is_err());
+    std::fs::write(d.join("local/sensors/broken.toml"), "[sensor_model]\nname = \"x\"\ntype = \"gps\"\n").unwrap();
+    let (still, errors) = load(&d);
+    assert_eq!((still.len(), errors.len()), (3, 1));
+    std::fs::remove_dir_all(&d).unwrap();
 }

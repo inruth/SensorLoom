@@ -63,6 +63,15 @@ pub fn check(kind: &str, path: &str) -> Option<String> {
             )
         }
         "image_set" => ok(p.join("images").is_dir(), "not an image_set (expected a folder with images/)"),
+        "quest_capture" => ok(
+            if p.is_dir() {
+                p.join("hmd_poses.csv").is_file()
+                    || std::fs::read_dir(&p).map(|rd| rd.flatten().any(|e| e.path().join("hmd_poses.csv").is_file())).unwrap_or(false)
+            } else {
+                sfx == "zip"
+            },
+            "not a Quest capture (expected its .zip, or the unpacked folder with hmd_poses.csv)",
+        ),
         "image" => ok(p.is_file() && IMAGE_EXT.contains(&sfx.as_str()), "not an image file"),
         "json" => ok(p.is_file(), "not a file"),
         "rig_file" => ok(

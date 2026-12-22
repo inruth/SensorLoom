@@ -35,6 +35,7 @@ pub struct RunsView {
     compare: Vec<PathBuf>,
     compare_cache: Vec<(RunDetail, IndexMap<String, f64>)>,
     last_compare: Option<Instant>,
+    pictures: Pictures,
 }
 
 impl Default for RunsView {
@@ -59,6 +60,7 @@ impl Default for RunsView {
             compare: vec![],
             compare_cache: vec![],
             last_compare: None,
+            pictures: Pictures::default(),
         }
     }
 }
@@ -96,6 +98,102 @@ fn elapsed_since(iso: &str) -> Option<f64> {
     Some((chrono::Local::now().fixed_offset() - t).num_milliseconds() as f64 / 1000.0)
 }
 
+/// Compare: one held-out photo next to every run's render of it.
+#[derive(Default)]
+struct Pictures {
+    pick: usize,
+    /// what is shown or being read: the files, and their textures once there
+    files: Vec<PathBuf>,
+    textures: Vec<Option<egui::TextureHandle>>,
+    reading: Option<std::sync::mpsc::Receiver<Vec<Option<egui::ColorImage>>>>,
+}
+
+/// Longest side of the pictures in Compare.
+const PICTURE_MAX: u32 = 1200;
+
+impl Pictures {
+    fn ui(&mut self, ui: &mut egui::Ui, runs: &[(RunDetail, IndexMap<String, f64>)]) {
+        let sets: Vec<(&str, runs::HeldOut)> = runs.iter().filter_map(|(d, _)| Some((s(&d.record, "name"), runs::held_out(d)?))).collect();
+        let Some((_, first)) = sets.first() else { return };
+        // photos every run has, in the first run's order
+        let names: Vec<&String> = first.views.keys().filter(|n| sets.iter().all(|(_, h)| h.views.contains_key(*n))).collect();
+        ui.label(RichText::new("Held-out pictures").strong());
+        if names.is_empty() {
+            ui.label(RichText::new("These runs share no held-out photo.").weak());
+            return;
+        }
+        self.pick = self.pick.min(names.len() - 1);
+        ui.horizontal(|ui| {
+            if ui.button("◀").clicked() {
+                self.pick = (self.pick + names.len() - 1) % names.len();
+            }
+            if ui.button("▶").clicked() {
+                self.pick = (self.pick + 1) % names.len();
+            }
+            // the photo the runs disagree on most
+            let spread = |n: &str| {
+                let v: Vec<f64> = sets.iter().map(|(_, h)| h.views[n]).collect();
+                v.iter().copied().fold(f64::MIN, f64::max) - v.iter().copied().fold(f64::MAX, f64::min)
+            };
+            if sets.len() > 1 && ui.button("Biggest difference").on_hover_text("The photo whose PSNR differs most between these runs").clicked() {
+                self.pick = (0..names.len()).max_by(|a, b| spread(names[*a]).total_cmp(&spread(names[*b]))).unwrap_or(0);
+            }
+            ui.label(format!("{} of {}", self.pick + 1, names.len()));
+            ui.label(RichText::new(names[self.pick]).monospace().weak());
+        });
+        let name = names[self.pick].as_str();
+        let mut files = vec![first.photo(name)];
+        files.extend(sets.iter().map(|(_, h)| h.render(name)));
+        if files != self.files {
+            self.files = files.clone();
+            self.textures.clear();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let ctx = ui.ctx().clone();
+            std::thread::spawn(move || {
+                let read = |p: &PathBuf| {
+                    let i = image::open(p).ok()?;
+                    let i = if i.width().max(i.height()) > PICTURE_MAX { i.thumbnail(PICTURE_MAX, PICTURE_MAX) } else { i }.to_rgb8();
+                    Some(egui::ColorImage::from_rgb([i.width() as usize, i.height() as usize], i.as_raw()))
+                };
+                let _ = tx.send(files.iter().map(read).collect());
+                ctx.request_repaint();
+            });
+            self.reading = Some(rx);
+        }
+        if let Some(images) = self.reading.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.reading = None;
+            self.textures = images.into_iter().map(|i| i.map(|i| ui.ctx().load_texture("held-out", i, Default::default()))).collect();
+        }
+        let labels: Vec<(String, Option<f64>)> =
+            std::iter::once(("photo".to_string(), None)).chain(sets.iter().map(|(n, h)| (n.to_string(), Some(h.views[name])))).collect();
+        let per_row = labels.len().min(3);
+        let w = (ui.available_width() / per_row as f32 - 12.0).clamp(220.0, 600.0);
+        for (r, row) in labels.chunks(per_row).enumerate() {
+            ui.horizontal_top(|ui| {
+                for (c, (label, psnr)) in row.iter().enumerate() {
+                    let k = r * per_row + c;
+                    ui.vertical(|ui| {
+                        ui.set_width(w);
+                        ui.label(RichText::new(psnr.map_or(label.clone(), |p| format!("{label}   {p:.2} dB"))).strong());
+                        match self.textures.get(k) {
+                            Some(Some(t)) => {
+                                let size = t.size_vec2();
+                                ui.add(egui::Image::new(t).fit_to_exact_size(egui::vec2(w, w * size.y / size.x)));
+                            }
+                            Some(None) => {
+                                ui.label(RichText::new("file not found").color(ORANGE)).on_hover_text(self.files[k].display().to_string());
+                            }
+                            None => {
+                                ui.label(RichText::new("reading…").weak());
+                            }
+                        }
+                    });
+                }
+            });
+        }
+    }
+}
+
 /// Rebuild the request of a recorded run (for resume / load into the form).
 pub fn request_from_record(root: &Path, rec: &J, exact_profile: bool) -> Request {
     let p = s(rec.get("pipeline").unwrap_or(&J::Null), "path");
@@ -114,9 +212,19 @@ pub fn request_from_record(root: &Path, rec: &J, exact_profile: bool) -> Request
         select: sel.iter().filter(|(k, _)| *k != "platform" && *k != "profiles").map(|(k, v)| (k.clone(), short(v).to_string())).collect(),
         sets: list("set"),
         enable: list("enable"),
+        // records from before `disable`: what did not run then stays off
+        disable: match rec.get("disable") {
+            Some(_) => list("disable"),
+            None => rec
+                .get("nodes")
+                .and_then(J::as_array)
+                .map(|a| a.iter().filter(|n| s(n, "state") == "disabled").map(|n| s(n, "id").to_string()).collect())
+                .unwrap_or_default(),
+        },
         preset: rec.get("preset").and_then(J::as_str).map(str::to_string),
         name: Some(s(rec, "name").to_string()),
         from: None,
+        fresh: false,
     }
 }
 
@@ -276,7 +384,7 @@ impl RunsView {
     /// Compare mode: the ticked runs' settings and headline scores side by side (best in green),
     /// a plain-language reading of their diagnostics, and every other metric folded away.
     fn compare_ui(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.heading("Compare runs");
             ui.label(RichText::new("tick runs in the list; switch on Diagnostics in New run for the training-view and beside-the-path rows").weak());
         });
@@ -286,6 +394,10 @@ impl RunsView {
         }
         let runs = &self.compare_cache;
         let names: Vec<&str> = runs.iter().map(|(d, _)| s(&d.record, "name")).collect();
+        let mismatch = runs::mismatch(&runs.iter().map(|(d, _)| d).collect::<Vec<_>>());
+        for n in &mismatch.notes {
+            ui.colored_label(ORANGE, format!("⚠ {n}"));
+        }
         egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
             egui::Grid::new("compare").num_columns(runs.len() + 1).striped(true).spacing([18.0, 4.0]).show(ui, |ui| {
                 ui.label("");
@@ -304,13 +416,25 @@ impl RunsView {
                     Path::new(s(r.get("pipeline").unwrap_or(&J::Null), "path")).file_stem().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default()
                 });
                 setting(ui, "trainer", &|r| short(r.pointer("/select/trainers").and_then(J::as_str).unwrap_or("")).to_string());
-                setting(ui, "enabled", &|r| {
-                    r.get("enable").and_then(J::as_array).map(|a| a.iter().filter_map(J::as_str).collect::<Vec<_>>().join(" ")).unwrap_or_default()
+                setting(ui, "steps on / off", &|r| {
+                    let list = |k: &str, sign: &str| {
+                        r.get(k).and_then(J::as_array).into_iter().flatten().filter_map(J::as_str).map(|x| format!("{sign}{x}")).collect::<Vec<_>>()
+                    };
+                    [list("enable", "+"), list("disable", "−")].concat().join(" ")
                 });
                 setting(ui, "set", &|r| {
                     r.get("set").and_then(J::as_array).map(|a| a.iter().filter_map(J::as_str).collect::<Vec<_>>().join(" ")).unwrap_or_default()
                 });
                 setting(ui, "started", &|r| s(r, "started").get(..16).unwrap_or("").replace('T', " "));
+                let mut keys: Vec<&String> = vec![];
+                for k in runs.iter().filter_map(|(d, _)| d.record.get("inputs")?.as_object()).flat_map(|m| m.keys()) {
+                    if !keys.contains(&k) {
+                        keys.push(k);
+                    }
+                }
+                for k in keys {
+                    setting(ui, k, &|r| r["inputs"][k.as_str()].as_str().and_then(|p| p.rsplit('/').next()).unwrap_or("–").to_string());
+                }
                 let mut group = "";
                 for (g, label, key, better) in runs::HEADLINE {
                     let vals: Vec<Option<f64>> = runs.iter().map(|(_, m)| m.get(*key).copied()).collect();
@@ -327,7 +451,7 @@ impl RunsView {
                         runs::Better::Lower => vals.iter().flatten().copied().reduce(f64::min),
                         runs::Better::Neither => None,
                     }
-                    .filter(|_| vals.iter().flatten().count() > 1);
+                    .filter(|_| vals.iter().flatten().count() > 1 && !(mismatch.scores && key.starts_with("eval.")));
                     ui.label(format!("   {label}")).on_hover_text(*key);
                     for v in &vals {
                         match v {
@@ -356,6 +480,8 @@ impl RunsView {
                     }
                 }
             }
+            ui.add_space(8.0);
+            self.pictures.ui(ui, runs);
             ui.add_space(8.0);
             egui::CollapsingHeader::new("All metrics").default_open(false).show(ui, |ui| {
                 let mut keys: Vec<&String> = vec![];
@@ -579,7 +705,12 @@ impl RunsView {
             for (n, st) in &d.nodes {
                 let state = s(n, "state");
                 let key = format!("{}/{}", s(n, "out"), s(n, "entry"));
-                ui.label(state_text(state));
+                let from = s(n, "reused_from");
+                if from.is_empty() {
+                    ui.label(state_text(state));
+                } else {
+                    ui.label(state_text(state)).on_hover_text(format!("Same settings and inputs as in {from}, so its files are used. Keep that run's folder."));
+                }
                 let sel = self.log_sel.as_deref() == Some(key.as_str());
                 if ui.selectable_label(sel, RichText::new(s(n, "id")).strong()).on_hover_text("show its log").clicked() {
                     self.log_sel = Some(key.clone());

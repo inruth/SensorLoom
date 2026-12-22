@@ -1,20 +1,20 @@
 # Quick check of a rig file on the first 30 s of a recording: trajectory, map, views and the
-# calibration check picture (rig_check/check.jpg), no training. Sensorloom Studio's Add rig
-# wizard runs this; the full run is rig_to_splat.toml.
+# calibration check picture (rig_check/check.jpg), no training. Sensorloom Studio's New custom
+# rig wizard runs this; the full run is rig_to_splat.toml.
 #   bin/loom pipeline pipelines/rig_check.toml --input bag=<recording> --input rig=<rig file>
 name        = "Rig check"
 description = "First 30 s of a recording: trajectory, LiDAR map, posed views and the calibration check picture."
 
 [menu]
-from  = "Sensor rig recording (rig file)"
+from  = "Sensor rig"
 to    = "Calibration check (30 s)"
-setup = "Rig file"
+setup = "LiDAR + cameras (any rig)"
 help  = "a quick test of a rig file: map drawn over a few frames of every camera, no training"
-order = 3
+order = 5
 
 [inputs]
-bag = { type = "ros2bag", help = "one recording of the rig (rosbag2 folder)" }
 rig = { type = "rig_file", help = "the rig file: sensors, topics, calibration (docs/RIGS.md)" }
+bag = { type = "ros2bag", help = "one recording of the rig (rosbag2 folder)" }
 
 [select]
 platform = "cuda13"

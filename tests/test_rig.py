@@ -76,6 +76,32 @@ def test_trajectory_interpolates(tmp_path):
     assert list(tr.covers(np.array([9.0, 11.0, 13.0]))) == [False, True, False]
 
 
+def test_moments_are_shared_by_all_cameras(tmp_path):
+    """Two fisheyes and a 360 (4 views) at different rates: a held-out moment is held out in all of them."""
+    from collections import Counter
+
+    t = np.arange(0, 60, 0.1)
+    T = np.tile(np.eye(4), (len(t), 1, 1))
+    T[:, 0, 3] = t  # walking at 1 m/s
+    rf.write_tum(str(tmp_path / 't.tum'), t, T)
+    m = rf.Moments(rf.Trajectory(str(tmp_path / 't.tum')), 0.3, 10.0)
+    assert len(m) == pytest.approx(60 / 0.3, abs=15)
+    assert m.number(-1.0) is None and m.number(0.0) == 1 and m.number(99.0) is None
+    kept = {}
+    for cam, hz, shift, views in (('left', 30, 0.0, 1), ('right', 20, 0.013, 1), ('pano', 10, 0.031, 4)):
+        kept[cam] = {m.number(x) for x in np.arange(shift, 59.8, 1 / hz)}
+    assert kept['left'] == kept['right'] == kept['pano']
+    names = [(f'{c}_v{v}', k) for c, views in (('left', 1), ('right', 1), ('pano', 4)) for k in kept[c] for v in range(views)]
+    held = set(sorted({k for _, k in names})[::8])
+    per_view = Counter(c for c, k in names if k in held)
+    assert len(per_view) == 6 and len(set(per_view.values())) == 1
+
+    turn = np.tile(np.eye(4), (len(t), 1, 1))
+    turn[:, :3, :3] = [rf.from_xyz_rpy([0, 0, 0], [0, 0, 5 * x])[:3, :3] for x in t]  # 300 degrees on the spot
+    rf.write_tum(str(tmp_path / 'r.tum'), t, turn)
+    assert len(rf.Moments(rf.Trajectory(str(tmp_path / 'r.tum')), 0.3, 10.0)) == pytest.approx(30, abs=1)
+
+
 def test_equirect_views_look_where_they_should():
     s = {'model': 'equirect', 'width': 2000, 'height': 1000}
     views = rf.pinhole_views(s, fov_deg=90, views=4, out_width=200)
@@ -232,7 +258,7 @@ def test_point_times(raw, t0, last):
 
 
 def test_scan_suggests_the_sensors(tmp_path):
-    """fusion.rig:scan as the Add rig wizard runs it: topics, static transforms, a first guess."""
+    """fusion.rig:scan as the New custom rig wizard runs it: topics, static transforms, a first guess."""
     import json
     import subprocess
 
@@ -247,6 +273,7 @@ def test_scan_suggests_the_sensors(tmp_path):
     got = {s['type']: s for s in scan['sensors']}
     assert [s['type'] for s in scan['sensors']] == ['lidar', 'imu', 'camera']
     assert got['lidar']['frame'] == 'lidar_link'
+    assert got['imu']['accel_size'] == pytest.approx(9.81)  # m/s²; about 1 would mean g
     assert got['camera']['camera_info_topic'] == '/cam/camera_info' and got['camera']['model'] == 'pinhole'
     assert (got['camera']['width'], got['camera']['height']) == (640, 480)
 

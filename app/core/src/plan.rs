@@ -25,9 +25,13 @@ pub struct Request {
     /// `node.param=value`
     pub sets: Vec<String>,
     pub enable: Vec<String>,
+    /// optional nodes the pipeline has on by default, switched off
+    pub disable: Vec<String>,
     pub preset: Option<String>,
     pub name: Option<String>,
     pub from: Option<String>,
+    /// run every step, also those an earlier run finished with the same settings (share.rs)
+    pub fresh: bool,
 }
 
 impl Request {
@@ -56,6 +60,9 @@ impl Request {
         for e in &self.enable {
             push("--enable", e.clone());
         }
+        for d in &self.disable {
+            push("--disable", d.clone());
+        }
         if let Some(p) = &self.preset {
             push("--preset", p.clone());
         }
@@ -64,6 +71,9 @@ impl Request {
         }
         if let Some(f) = &self.from {
             push("--from", f.clone());
+        }
+        if self.fresh {
+            a.push("--fresh".into());
         }
         a
     }
@@ -89,6 +99,28 @@ pub struct PlannedNode {
     pub job: Option<Job>,
     /// params with the layer each value came from (for display)
     pub resolved: Option<Resolved>,
+    /// what decides this step's result (share.rs); None = always runs
+    pub key: Option<String>,
+    /// linked from an earlier run instead of run again
+    pub shared: Option<Shared>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Shared {
+    pub run: String,
+    pub dir: PathBuf,
+    /// the job it stands for (its inputs and params go into run.json)
+    pub job: Box<Job>,
+}
+
+impl PlannedNode {
+    /// "<node>: <state>" of a node that does not run, with the run its files come from.
+    pub fn skipped(&self) -> String {
+        match &self.shared {
+            Some(s) => format!("{}: reused from {}", self.id, s.run),
+            None => format!("{}: {}", self.id, self.state),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -161,8 +193,10 @@ pub fn plan_with_gpu(mods: &Modules, req: &Request, gpu: &dyn Fn() -> String) ->
             optional: n.optional,
             job: None,
             resolved: None,
+            key: None,
+            shared: None,
         };
-        if n.optional && !req.enable.contains(&n.id) && !n.enabled {
+        if n.optional && (req.disable.contains(&n.id) || (!req.enable.contains(&n.id) && !n.enabled)) {
             pn.state = "disabled".into();
             nodes.push(pn);
             continue;
@@ -273,7 +307,13 @@ pub fn run(plan: &Plan, root: &Path, cancel: &AtomicBool, echo: bool, command: V
             r.insert("out".into(), json!(n.id));
             r.insert("status".into(), json!(format!("{}/{}.status.json", n.id, n.entry)));
             r.insert("state".into(), json!(n.state));
-            if let Some(j) = &n.job {
+            if let Some(k) = &n.key {
+                r.insert("key".into(), json!(k));
+            }
+            if let Some(sh) = &n.shared {
+                r.insert("reused_from".into(), json!(sh.run));
+            }
+            if let Some(j) = n.job.as_ref().or(n.shared.as_ref().map(|s| &*s.job)) {
                 r.insert("inputs".into(), json!(j.inputs));
                 r.insert("params".into(), json!(j.params));
             }
@@ -306,6 +346,7 @@ pub fn run(plan: &Plan, root: &Path, cancel: &AtomicBool, echo: bool, command: V
         ("select", json!(plan.select)),
         ("preset", json!(plan.request.preset)),
         ("enable", json!(plan.request.enable)),
+        ("disable", json!(plan.request.disable)),
         ("from", json!(plan.request.from)),
         ("inputs", json!(plan.request.inputs.iter().map(|(k, v)| (k.clone(), resolve(v).to_string_lossy().into_owned())).collect::<IndexMap<_, _>>())),
         ("set", json!(plan.request.sets)),
@@ -318,11 +359,23 @@ pub fn run(plan: &Plan, root: &Path, cancel: &AtomicBool, echo: bool, command: V
     };
     save(&mut record, &recs)?;
 
+    for n in &plan.nodes {
+        // a link left from sharing: replaced below, never written through
+        let here = run_dir.join(&n.id);
+        if (n.job.is_some() || n.shared.is_some()) && here.is_symlink() {
+            std::fs::remove_file(&here)?;
+        }
+        if let Some(sh) = &n.shared {
+            let all = resolve(run_dir.parent().unwrap_or(run_dir));
+            let to = sh.dir.strip_prefix(&all).map(|p| Path::new("..").join(p)).unwrap_or(sh.dir.clone());
+            std::os::unix::fs::symlink(to, &here)?;
+        }
+    }
     let mut outcome = Outcome { state: "ok", msg: None };
     for (i, n) in plan.nodes.iter().enumerate() {
         let Some(job) = &n.job else {
             if echo {
-                println!("--- {}: {}", n.id, n.state);
+                println!("--- {}", n.skipped());
             }
             continue;
         };

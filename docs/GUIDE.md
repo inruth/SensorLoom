@@ -23,12 +23,15 @@ sensorloom/
 ├── scripts/get-sample.sh      downloads the sample dataset into data/in/sample-tree
 ├── local/                     YOUR rigs, pipelines, presets, notes (git-ignored, see below)
 ├── rigs/examples/             example rig files (rig_to_splat)
+├── rigs/sensors/              sensor models the New custom rig wizard offers (yours: local/sensors)
 ├── modules/
 │   ├── fusion/rig/            any rig from a rig file: odometry, LiDAR map, posed views, calibration check
 │   ├── platform/cuda13/       CUDA 13 toolkit + the venvs built for it          (pick one)
 │   ├── profiles/              GPU profiles by memory, picked automatically      (pick one)
 │   │                          8 GB (rtx4060), 12 GB (vram12), 16 GB (vram16), 24 GB+ (rtx4090)
 │   ├── ingest/video/          any video -> frames (sharpest-of-N pick)          (pick one)
+│   ├── dataset/upright/       stands every scene upright before training
+│   ├── ingest/quest/          Meta Quest 3 capture -> posed photos + depth point cloud
 │   ├── ingest/ros2bag/        any rosbag2 -> sensor inventory, frames, imu.csv
 │   ├── sfm/colmap/            frames -> COLMAP dataset (masks undistorted too)
 │   ├── dataset/holdout_split/ train / test split by capture moment             (any)
@@ -43,9 +46,10 @@ sensorloom/
 ├── pipelines/
 │   ├── video_to_splat.toml       From "Video file"                      Setup "Generic"
 │   ├── colmap_to_splat.toml      From "Photos with camera poses (COLMAP)" (e.g. the sample)
-│   ├── rig_to_splat.toml         From "Sensor rig recording (rig file)"     any LiDAR + camera (+ IMU) rig
-│   ├── rig_check.toml            the same, first 30 s, calibration check picture only (Rigs > Add rig)
-│   ├── ros2bag_to_splat.toml     From "Camera + IMU + GPS bag"          Setup "Generic" (camera topic only)
+│   ├── rig_to_splat.toml         From "Sensor rig"                      any LiDAR + camera (+ IMU) rig
+│   ├── rig_check.toml            the same, first 30 s, calibration check picture only (Rigs > New custom rig)
+│   ├── quest_to_splat.toml       From "Meta Quest capture"              Setup "Headset poses and depth"
+│   ├── ros2bag_to_splat.toml     From "Sensor rig"                      Setup "One camera, no LiDAR"
 │   └── presets/               camera-type param sets = more Setups of video_to_splat (GoPro, drone, phone)
 └── vendor/gaussian-splatting/ Inria code, SIBR viewer removed, one CUDA 13 rasterizer copy
 ```
@@ -85,6 +89,7 @@ bin/loom run platform.cuda13 --out data/out/check    # toolkit + venv sanity che
 bin/loom pipeline pipelines/video_to_splat.toml --input video=data/in/clip.mp4 --preset gopro-wide
 
 # any ROS 2 bag (360 camera: cut into 4 pinhole views)
+bin/loom pipeline pipelines/quest_to_splat.toml --input capture=data/in/my_capture.zip   # Meta Quest 3 / 3S
 bin/loom pipeline pipelines/ros2bag_to_splat.toml --input bag=data/in/my_bag \
     --set frames.equirect_views=4 --set sfm.camera_model=PINHOLE --select trainers=3dgut
 
@@ -94,7 +99,8 @@ bin/loom pipeline local/pipelines/myrig.toml --input bag=data/in/my_rig_bag --en
 
 Common flags: `--profile auto|rtx4060|vram12|vram16|rtx4090`, `--select <category>=<module>`,
 `--set <node>.<param>=<value>`, `--preset <name>`, `--enable <optional node>`,
-`--name <run>`, `--from <node>` (resume), `--dry-run` (print wiring and params only).
+`--disable <node>` (one that is on by default), `--name <run>`, `--from <node>` (resume),
+`--fresh` (do not reuse steps an earlier run finished with the same settings), `--dry-run` (print wiring and params only).
 
 Each run writes `data/out/<run>/run.json` (exact settings, git commit, node states) and each
 step `<node>/<entry>.status.json` (state, stage, progress, metrics). `bin/loom status` shows the

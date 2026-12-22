@@ -1,0 +1,102 @@
+# A Meta Quest 3 / 3S capture (OpenQuestCapture or Quest Reality Capture, .zip or folder) -> splat.
+# The headset recorded its own poses and depth, so there is no SfM and blank walls are fine.
+#   bin/loom pipeline pipelines/quest_to_splat.toml --input capture=data/in/<capture>.zip
+# Held-out scores and the depth loss are on by default: --disable split --disable render --disable eval --disable depth
+name        = "Quest capture to splat"
+description = "Quest passthrough cameras with the headset's poses and depth, one trainer."
+
+[menu]                   # Sensorloom Studio New run: From -> To -> Setup
+from  = "Meta Quest capture"
+to    = "Splat"
+setup = "Headset poses and depth"
+help  = "the .zip (or its folder) from OpenQuestCapture or Quest Reality Capture on a Quest 3 / 3S"
+order = 5
+
+[inputs]
+capture = { type = "quest_capture", help = "the capture's .zip, or the unpacked folder with hmd_poses.csv" }
+
+[select]
+platform = "cuda13"
+profiles = "auto"
+trainers = "gsplat"
+
+[[node]]
+id     = "quest"
+module = "ingest.quest"
+inputs = { capture = "$capture" }
+
+[[node]]
+id       = "upright"
+module   = "dataset.upright"
+optional = true
+enabled  = true                      # option "upright", on by default
+inputs   = { dataset = "quest.dataset", points = "quest.points" }
+
+[[node]]
+id       = "people"
+module   = "dataset.people_masks"
+optional = true                      # option "people"
+inputs   = { dataset = ["upright.dataset", "quest.dataset"] }
+
+[[node]]
+id       = "split"
+module   = "dataset.holdout_split"
+optional = true
+enabled  = true                      # option "score", on by default
+inputs   = { dataset = ["people.dataset", "upright.dataset", "quest.dataset"] }
+
+[[node]]
+id       = "depth"
+module   = "dataset.lidar_depth"
+optional = true
+enabled  = true                      # option "depth", on by default
+inputs   = { dataset = ["split.train", "people.dataset", "upright.dataset", "quest.dataset"], points = ["upright.points", "quest.points"] }
+params   = { downscale = 12, min_depth = 0.25 }     # a 1 cm cloud: one point per cell at about 1 m
+
+[[node]]
+id     = "train"
+slot   = "trainers"
+inputs = { dataset = ["depth.dataset", "split.train", "people.dataset", "upright.dataset", "quest.dataset"], init = ["upright.points", "quest.points"] }
+
+[node.params]                        # the two cameras differ in exposure and white balance; 3DGUT has neither setting
+"trainers.gsplat"    = { exposure = true, depth_weight = 0.1 }
+"trainers.inria3dgs" = { exposure = true, depth_weight = 0.1 }
+
+[[node]]
+id       = "render"
+slot     = "trainers"
+entry    = "render"
+optional = true
+enabled  = true                      # option "score", on by default
+inputs   = { model = "train.model", cameras = "split.test" }
+
+[[node]]
+id       = "eval"
+module   = "eval.masked_metrics"
+optional = true
+enabled  = true                      # option "score", on by default
+inputs   = { renders = "render.renders", test = "split.test" }
+
+[[option]]
+id     = "score"
+label  = "Score on held-out views"
+help   = "keep every 8th moment out of training and compare it with the render (PSNR, SSIM, LPIPS)"
+enable = ["split", "render", "eval"]
+
+[[option]]
+id     = "depth"
+label  = "Headset depth loss"
+help   = "the trainer also matches the headset's depth; keeps blank walls flat"
+enable = ["depth"]
+
+[[option]]
+id     = "people"
+label  = "Mask people"
+help   = "cut people out of the views (Mask R-CNN)"
+enable = ["people"]
+
+[[option]]
+id     = "upright"
+label  = "Stand the scene upright"
+help   = "turn it so the splat opens with the floor level and the walls square; off = keep the source's own coordinates"
+enable = ["upright"]

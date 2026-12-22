@@ -13,7 +13,8 @@ usage: loom list
        loom show <module> [--platform P] [--profile P]
        loom run <module[:entry]> --out DIR [--in NAME=PATH]... [--set P=V]... [--preset X] [--dry-run]
        loom pipeline <file.toml> [--input N=PATH]... [--platform P] [--profile P] [--select CAT=MOD]...
-                    [--set NODE.P=V]... [--enable NODE]... [--preset X] [--name RUN] [--from NODE] [--dry-run]
+                    [--set NODE.P=V]... [--enable NODE]... [--disable NODE]... [--preset X] [--name RUN]
+                    [--from NODE] [--fresh] [--dry-run]
        loom status [data/out/<run>]
        loom doctor [--platform P] [--profile P] [--json]
 
@@ -22,7 +23,8 @@ usage: loom list
 
 Param precedence: module default < profile override < pipeline node < preset < --set.
 A pipeline run writes data/out/<run>/run.json and <node>/<entry>.status.json; Ctrl+C stops it,
---from NODE resumes. Exit codes: 0 ok, 1 an entry failed, 2 configuration error, 130 cancelled.
+--from NODE resumes. Steps an earlier run finished with the same settings and inputs are linked, not
+run again (training and scoring always run); --fresh runs them all. Exit codes: 0 ok, 1 an entry failed, 2 configuration error, 130 cancelled.
 More: docs/GUIDE.md (usage) and docs/MODULES.md (the module contract).
 ";
 
@@ -214,11 +216,14 @@ fn cmd_pipeline(root: &Path, a: Args, argv: &[String]) {
         select: plan::kv(&a.many("select")).or_die(),
         sets: a.many("set"),
         enable: a.many("enable"),
+        disable: a.many("disable"),
         preset: a.one("preset"),
         name: a.one("name"),
         from: a.one("from"),
+        fresh: a.flag("fresh"),
     };
-    let p = plan::plan(&mods, &req).or_die();
+    let mut p = plan::plan(&mods, &req).or_die();
+    loom_core::share::share(&mut p, &mods).or_die();
     if let Some(n) = &p.ctx.auto_note {
         println!("loom: {n}");
     }
@@ -226,7 +231,7 @@ fn cmd_pipeline(root: &Path, a: Args, argv: &[String]) {
         for n in &p.nodes {
             match &n.job {
                 Some(j) => plan::print_job(j),
-                None => println!("--- {}: {}", n.id, n.state),
+                None => println!("--- {}", n.skipped()),
             }
         }
         return;

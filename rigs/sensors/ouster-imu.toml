@@ -1,0 +1,5 @@
+[sensor_model]
+name        = "Ouster built-in IMU"
+type        = "imu"
+accel_scale = 1.0                        # reports m/s²
+source      = "measured: 9.81 at rest in SMapper Light IN_SMALL_01"

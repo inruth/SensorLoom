@@ -1,0 +1,7 @@
+# The sensor sees from 0.1 m; closer than 0.5 m is mostly the rig itself and whoever carries it.
+[sensor_model]
+name      = "Livox Mid-360"
+type      = "lidar"
+min_range = 0.5
+max_range = 40.0
+source    = "livoxtech.com/mid-360/specs: 40 m at 10 % reflectivity"
