@@ -1,9 +1,10 @@
-//! Updates: is there a newer release on GitHub, and installing it (scripts/install.sh --update).
+//! Updates: is there a newer release on GitHub, and installing it (scripts/install.sh, on Windows
+//! scripts/install.ps1).
 //!
 //! Only for an installed release (a folder with VERSION and no .git); a git checkout is updated
 //! with `git pull`. The check runs in the background at startup, at most every few hours. The
 //! update itself never starts while a pipeline run is running, and needs a restart of the app.
-//! Settings live in ~/.config/sensorloom/update.json.
+//! Settings live in sensorloom/update.json in the user's settings folder.
 use eframe::egui::{self, RichText};
 use serde_json::{json, Value as J};
 use std::path::{Path, PathBuf};
@@ -20,14 +21,16 @@ pub fn current() -> String {
 
 /// "1.10.0" > "1.9.2"
 pub fn newer(a: &str, b: &str) -> bool {
-    let p = |v: &str| v.trim_start_matches('v').split('.').map(|x| x.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+    // a pre-release (1.2.0-rc1) comes before its release (1.2.0)
+    let p = |v: &str| {
+        let (n, pre) = v.trim_start_matches('v').split_once('-').unwrap_or((v.trim_start_matches('v'), "~"));
+        (n.split('.').map(|x| x.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>(), pre.to_string())
+    };
     p(a) > p(b)
 }
 
 fn settings_path() -> PathBuf {
-    let base =
-        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"));
-    base.join("sensorloom/update.json")
+    loom_core::sys::config_dir().join("sensorloom/update.json")
 }
 
 fn now() -> u64 {
@@ -121,8 +124,16 @@ impl Updater {
             }
         };
         let err = out.try_clone().ok();
-        let mut c = Command::new("bash");
-        c.arg(self.root.join("scripts/install.sh")).arg("--update").arg("--dir").arg(&self.root).stdin(Stdio::null()).stdout(out);
+        let mut c = if cfg!(windows) {
+            let mut c = loom_core::sys::quiet("powershell");
+            c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(self.root.join("scripts/install.ps1")).arg("-Update").arg("-Dir");
+            c
+        } else {
+            let mut c = Command::new("bash");
+            c.arg(self.root.join("scripts/install.sh")).arg("--update").arg("--dir");
+            c
+        };
+        c.arg(&self.root).stdin(Stdio::null()).stdout(out);
         if let Some(e) = err {
             c.stderr(e);
         }
@@ -178,7 +189,7 @@ impl Updater {
 
     /// Start the installed (new) app and quit this one.
     pub fn restart(&self, ctx: &egui::Context) {
-        let launch = self.root.join("app/desktop/loom-studio-launch");
+        let launch = self.root.join(if cfg!(windows) { "bin/loom-studio.exe" } else { "app/desktop/loom-studio-launch" });
         let ok = Command::new(&launch).current_dir(&self.root).spawn().is_ok();
         if ok {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -254,7 +265,7 @@ impl Updater {
                         self.install();
                     }
                     if !rel.url.is_empty() && ui.button("What's new").clicked() {
-                        let _ = Command::new("xdg-open").arg(&rel.url).spawn();
+                        let _ = loom_core::sys::open(&rel.url);
                     }
                 });
             }
@@ -284,7 +295,7 @@ fn running_runs(root: &Path) -> bool {
 /// The newest release on GitHub (curl, as the installer does).
 fn latest() -> Result<Option<Release>, String> {
     let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
-    let o = Command::new("curl")
+    let o = loom_core::sys::quiet("curl")
         .args(["-fsSL", "--max-time", "15", "-H", "Accept: application/vnd.github+json", &url])
         .output()
         .map_err(|e| format!("update check: curl not found ({e})"))?;
@@ -311,5 +322,7 @@ mod tests {
         assert!(super::newer("v1.0.0", "0.99.0"));
         assert!(!super::newer("0.8.0", "0.8.0"));
         assert!(!super::newer("0.7.9", "0.8.0"));
+        assert!(super::newer("0.11.0", "0.11.0-rc1") && super::newer("v0.11.0-rc2", "0.11.0-rc1"));
+        assert!(!super::newer("0.10.0", "0.11.0-rc1"));
     }
 }

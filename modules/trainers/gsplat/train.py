@@ -18,7 +18,8 @@ import sys
 import time
 
 # big buffers via mmap, so decoded images are returned to the OS when freed (glibc keeps them otherwise)
-ctypes.CDLL('libc.so.6').mallopt(-3, 1 << 20)  # M_MMAP_THRESHOLD
+if sys.platform == 'linux':
+    ctypes.CDLL('libc.so.6').mallopt(-3, 1 << 20)  # M_MMAP_THRESHOLD
 import numpy as np
 import torch
 import loom
@@ -29,14 +30,21 @@ sys.path.insert(0, os.path.join(E['LOOM_VENDOR'], 'gaussian-splatting'))
 sys.path.insert(0, E['LOOM_MODULE_DIR'])
 from common import load_cameras, load_image, save_ply, SH_C0
 from colmap_io import read_ply_points
-from gsplat import rasterization
+from loom_raster import DEVICE as dev, knn_dist2, rasterization
 from gsplat.strategy import MCMCStrategy, DefaultStrategy
-from utils.loss_utils import ssim
+
+if dev == 'cuda':
+    from utils.loss_utils import ssim
+else:
+    from loom_raster import ssim_cpu as ssim
 
 P = lambda k: E[f'LOOM_P_{k.upper()}']
-ITERS, MW, DEV = int(P('iterations')), int(P('max_width')), P('data_device')
+ITERS, MW = int(P('iterations')), int(P('max_width'))
+DEV = P('data_device') if dev == 'cuda' else 'cpu'
+if P('strategy') == 'mcmc' and dev == 'cpu':
+    raise SystemExit('strategy mcmc needs a GPU (gsplat relocates Gaussians with CUDA code); use strategy default')
 STRAT, SH_DEG, LAM = P('strategy'), int(P('sh_degree')), float(P('ssim_lambda'))
-UNTIL = int(P('densify_until_iter'))
+UNTIL, MAX_N = int(P('densify_until_iter')), int(P('max_gaussians'))
 DS, OUT = E['LOOM_IN_DATASET'], E['LOOM_OUT']
 MODEL = os.path.join(OUT, 'model')
 CK_EVERY, START = int(P('checkpoint_every')), P('start_checkpoint')
@@ -44,7 +52,6 @@ EXPO, POSE, DEPTH_W = P('exposure') == '1', P('pose_opt') == '1', float(P('depth
 FREE_W = float(P('freespace_weight'))
 torch.manual_seed(0)
 np.random.seed(0)
-dev = 'cuda'
 
 # ---- data
 loom.stage('load')
@@ -125,9 +132,7 @@ if FREE_W > 0:
     )
 rgb = torch.tensor(np.asarray(rgb), dtype=torch.float32, device=dev)
 rgb = rgb / 255.0 if rgb.max() > 1.5 else rgb
-from simple_knn._C import distCUDA2
-
-d2 = distCUDA2(xyz).clamp_min(1e-7)
+d2 = knn_dist2(xyz).clamp_min(1e-7)
 N = len(xyz)
 K_SH = (SH_DEG + 1) ** 2
 init = {
@@ -206,6 +211,8 @@ for step in range(first, ITERS):
     img = out[0, ..., :3]
     if EXPO:
         img = img @ exposure[i, :, :3].T + exposure[i, :, 3]
+    if MAX_N and STRAT == 'default':  # at the limit: no new Gaussians, pruning goes on
+        strategy.grow_grad2d = float(P('grow_grad2d')) if len(splats['means']) < MAX_N else math.inf
     strategy.step_pre_backward(splats, opt, state, step, info)
     n = mask.sum().clamp_min(1.0)
     l1 = ((img - rgb_gt).abs() * mask).sum() / (n * 3)

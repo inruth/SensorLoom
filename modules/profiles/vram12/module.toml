@@ -3,6 +3,7 @@ id          = "profiles.vram12"
 name        = "12 GB"
 category    = "profiles"
 select      = "one"
+device      = "cuda"
 description = "12 GB GPU (RTX 3060 12 GB, 4070, 5070 class). Images in host RAM, 1280 px training width."
 
 [gpu]
@@ -24,6 +25,6 @@ data_device = "cpu"
 cap_max     = 1500000
 
 [entries.main]
-run     = "../../platform/cuda13/check.sh"
+run     = "../../platform/cuda13/check.py"
 runtime = "system"
 outputs = {}

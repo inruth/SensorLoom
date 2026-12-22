@@ -21,12 +21,14 @@ PERSON = 1  # COCO label
 shutil.rmtree(OUT, ignore_errors=True)
 os.makedirs(OUT)
 for d in ('images', 'sparse'):
-    os.symlink(os.path.realpath(os.path.join(SRC, d)), os.path.join(OUT, d))
+    loom.link(os.path.join(SRC, d), os.path.join(OUT, d))
 img_root, msk_src = os.path.join(SRC, 'images'), os.path.join(SRC, 'masks')
 names = sorted(os.path.relpath(os.path.join(r, f), img_root) for r, _, fs in os.walk(img_root, followlinks=True) for f in fs)
 
 loom.stage('load model')
-model = maskrcnn_resnet50_fpn_v2(weights=MaskRCNN_ResNet50_FPN_V2_Weights.COCO_V1).cuda().eval().half()
+dev = 'cuda' if torch.cuda.is_available() else 'cpu'
+dtype = torch.half if dev == 'cuda' else torch.float
+model = maskrcnn_resnet50_fpn_v2(weights=MaskRCNN_ResNet50_FPN_V2_Weights.COCO_V1).to(dev, dtype).eval()
 kern = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * DIL + 1, 2 * DIL + 1)) if DIL > 0 else None
 
 loom.stage('detect')
@@ -37,7 +39,7 @@ with torch.no_grad():
         h, w = img.shape[:2]
         s = min(1.0, MAXS / max(h, w)) if MAXS else 1.0
         small = cv2.resize(img, (round(w * s), round(h * s)), interpolation=cv2.INTER_AREA) if s < 1 else img
-        x = torch.from_numpy(small[..., ::-1].copy()).cuda().permute(2, 0, 1).half() / 255.0
+        x = torch.from_numpy(small[..., ::-1].copy()).to(dev).permute(2, 0, 1).to(dtype) / 255.0
         o = model([x])[0]
         keep = (o['labels'] == PERSON) & (o['scores'] >= SCORE)
         person = (o['masks'][keep, 0] > 0.5).any(0).cpu().numpy().astype(np.uint8) * 255 if keep.any() else np.zeros(small.shape[:2], np.uint8)

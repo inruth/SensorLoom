@@ -13,10 +13,10 @@ E = os.environ
 sys.path.insert(0, os.path.join(E['LOOM_ROOT'], 'lib'))
 sys.path.insert(0, E['LOOM_MODULE_DIR'])
 from common import load_cameras
-from gsplat import rasterization
+from loom_raster import DEVICE, rasterization
 import loom_exposure
 
-ck = torch.load(os.path.join(E['LOOM_IN_MODEL'], 'ckpt.pt'), map_location='cuda')
+ck = torch.load(os.path.join(E['LOOM_IN_MODEL'], 'ckpt.pt'), map_location=DEVICE)
 sp, deg = ck['splats'], ck.get('sh_degree', 3)
 colors = torch.cat([sp['sh0'], sp['shN']], 1)
 mode = 'antialiased' if E.get('LOOM_P_ANTIALIASED') == '1' else 'classic'
@@ -36,19 +36,19 @@ with torch.no_grad():
             torch.exp(sp['scales']),
             torch.sigmoid(sp['opacities']),
             colors,
-            torch.tensor(V, device='cuda')[None],
-            torch.tensor(K, device='cuda')[None],
+            torch.tensor(V, device=DEVICE)[None],
+            torch.tensor(K, device=DEVICE)[None],
             W,
             H,
             sh_degree=deg,
             packed=False,
-            backgrounds=torch.zeros(1, 3, device="cuda"),
+            backgrounds=torch.zeros(1, 3, device=DEVICE),
             rasterize_mode=mode,
         )
         if borrow:
             M, h = borrow.for_view(name)
             how[h] = how.get(h, 0) + 1
-            M = torch.tensor(M, dtype=torch.float32, device='cuda')
+            M = torch.tensor(M, dtype=torch.float32, device=DEVICE)
             img = img @ M[:, :3] + M[:, 3]
         dst = os.path.join(out, os.path.splitext(name)[0] + '.png')
         os.makedirs(os.path.dirname(dst), exist_ok=True)

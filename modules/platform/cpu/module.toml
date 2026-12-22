@@ -1,0 +1,24 @@
+[module]
+id          = "platform.cpu"
+name        = "CPU (no GPU)"
+category    = "platform"
+select      = "one"
+device      = "cpu"
+description = "No NVIDIA GPU: every step runs on the processor. Trains with gsplat and Sensorloom's own CPU rasterizer (app/raster); much slower than a GPU, so the CPU profile keeps images small and the splat light."
+
+[check]                  # what `loom doctor` and Sensorloom Studio's Setup screen verify
+imports = { gs = ["torch"] }
+hint    = "./setup.sh --cpu"
+
+[env]
+LOOM_DEVICE          = "cpu"
+CUDA_VISIBLE_DEVICES = ""        # libraries that pick a device themselves stay on the CPU too
+
+[runtimes.gs]
+# the same venv as with a GPU; ./setup.sh --cpu puts the CPU build of torch in it
+python = "${HOME}/venvs/3dgs/bin/python"
+
+[entries.main]          # sanity check: torch and the CPU rasterizer
+run     = "check.py"
+runtime = "gs"
+outputs = {}

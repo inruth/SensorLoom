@@ -17,7 +17,7 @@ rig = { type = "rig_file", help = "the rig file: sensors, topics, calibration (d
 bag = { type = "ros2bag", help = "one recording of the rig (rosbag2 folder)" }
 
 [select]
-platform = "cuda13"
+platform = "auto"
 profiles = "auto"
 trainers = "gsplat"
 

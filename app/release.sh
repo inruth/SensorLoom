@@ -52,8 +52,8 @@ rm -rf "$stage" "$dist/$name.tar.gz" "$dist/$name.tar.gz.sha256"
 mkdir -p "$stage"
 # the repo as committed (git-ignored files such as local/, config/local.toml, data/ stay out)
 git -C "$root" archive HEAD | tar -x -C "$stage"
-install -m 755 target/release/loom-studio target/release/loom-cli "$stage/bin/"
-strip "$stage/bin/loom-studio" "$stage/bin/loom-cli" 2>/dev/null || true
+install -m 755 target/release/loom-studio target/release/loom-cli target/release/libloom_raster.so "$stage/bin/"
+strip "$stage/bin/loom-studio" "$stage/bin/loom-cli" "$stage/bin/libloom_raster.so" 2>/dev/null || true
 {
   echo "$version"
   echo "commit $commit$dirty"
@@ -66,7 +66,7 @@ Sensorloom Studio $version ($name)
 Sensorloom at $vtag with prebuilt binaries: bin/loom-studio (desktop app) and
 bin/loom-cli (the runner, which bin/loom runs). No Rust needed.
 
-  ./setup.sh                      Python environments (needs an NVIDIA GPU, CUDA 13, uv)
+  ./setup.sh                      Python environments (needs uv; an NVIDIA GPU with CUDA 13, or --cpu)
   bin/loom doctor                  what is still missing
   bin/loom-studio                  start the app
   app/desktop/install.sh          add it to the app menu and the Desktop

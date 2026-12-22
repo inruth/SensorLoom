@@ -3,6 +3,8 @@ id          = "trainers.3dgut"
 name        = "NVIDIA 3DGUT"
 category    = "trainers"
 select      = "one"
+os          = "linux"
+device      = "cuda"            # no CPU version: not offered on the cpu platform
 description = "3DGUT from nv-tlabs/3dgrut (external checkout: THREEDGRUT_DIR, set by the platform). Unscented transform: pinhole and fisheye cameras, ~2x faster than Inria at equal quality on the LiDAR capture."
 requires    = ["platform", "profiles"]
 

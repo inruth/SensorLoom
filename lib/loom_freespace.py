@@ -14,6 +14,8 @@ import numpy as np
 import cv2
 import torch
 
+DEVICE = 'cuda' if torch.cuda.is_available() else 'cpu'
+
 
 class FreeSpace:
     def __init__(self, free, lo, voxel):
@@ -24,8 +26,8 @@ class FreeSpace:
         torch.save({'free': self.free.cpu(), 'lo': self.lo.cpu(), 'voxel': self.voxel}, path)
 
     @staticmethod
-    def load(path, dev='cuda'):
-        d = torch.load(path, map_location=dev)
+    def load(path, dev=None):
+        d = torch.load(path, map_location=dev or DEVICE)
         return FreeSpace(d['free'], d['lo'], d['voxel'])
 
     def lookup(self, xyz):
@@ -38,9 +40,10 @@ class FreeSpace:
         return out
 
 
-def build(dataset, cams, points, voxel=0.05, margin=0.05, margin_rel=0.03, min_hits=2, stride=2, near=0.3, dev='cuda', log=print):
+def build(dataset, cams, points, voxel=0.05, margin=0.05, margin_rel=0.03, min_hits=2, stride=2, near=0.3, dev=None, log=print):
     """cams: [(name, viewmat 4x4, K 3x3, W, H)] (trainer layout); points: Nx3 map points (sets the
     grid bounds, and every point is occupied). Free on each ray up to z - (margin + margin_rel * z)."""
+    dev = dev or DEVICE
     dd = os.path.join(dataset, 'depths')
     dunit = json.load(open(os.path.join(dd, 'depth_params.json')))['scale'] / 65536.0
     P = torch.as_tensor(points, dtype=torch.float32, device=dev)
@@ -127,6 +130,6 @@ if __name__ == '__main__':
 
     ds, ply, out = sys.argv[1:4]
     voxel, margin, hits = (float(sys.argv[4]), float(sys.argv[5]), int(sys.argv[6])) if len(sys.argv) > 6 else (0.05, 0.05, 2)
-    pts = torch.tensor(np.asarray(read_ply_points(ply)[0]), dtype=torch.float32, device='cuda')
+    pts = torch.tensor(np.asarray(read_ply_points(ply)[0]), dtype=torch.float32, device=DEVICE)
     build(ds, dataset_cameras(ds), pts, voxel=voxel, margin=margin, min_hits=hits).save(out)
     print(f'-> {out}')

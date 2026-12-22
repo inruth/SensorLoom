@@ -21,18 +21,19 @@ from colmap_io import read_model, pinhole, world_to_cam, read_ply_points
 
 SCALE = 4.0  # inverse depth up to 4 (z >= 0.25 m) fits in uint16
 SRC, OUT = E['LOOM_IN_DATASET'], os.path.join(E['LOOM_OUT'], 'dataset')
+dev = 'cuda' if torch.cuda.is_available() else 'cpu'
 DS, RATIO, ZMIN = int(E['LOOM_P_DOWNSCALE']), float(E['LOOM_P_OCCLUSION_RATIO']), float(E['LOOM_P_MIN_DEPTH'])
 
 shutil.rmtree(OUT, ignore_errors=True)
 os.makedirs(os.path.join(OUT, 'depths'))
 for d in ('images', 'masks', 'sparse'):
     if os.path.exists(os.path.join(SRC, d)):
-        os.symlink(os.path.realpath(os.path.join(SRC, d)), os.path.join(OUT, d))
+        loom.link(os.path.join(SRC, d), os.path.join(OUT, d))
 json.dump({'scale': SCALE, 'offset': 0.0, 'encoding': 'uint16 png, inverse depth / scale * 65536'}, open(os.path.join(OUT, 'depths/depth_params.json'), 'w'))
 
 loom.stage('load')
 xyz, _ = read_ply_points(E['LOOM_IN_POINTS'])
-P = torch.tensor(np.asarray(xyz), dtype=torch.float32, device='cuda')
+P = torch.tensor(np.asarray(xyz), dtype=torch.float32, device=dev)
 cams, imgs, _ = read_model(os.path.join(SRC, 'sparse/0'))
 print(f'{len(P):,} points, {len(imgs)} images, z-buffer at 1/{DS}')
 
@@ -44,7 +45,7 @@ for im in loom.track(sorted(imgs, key=lambda x: x['name']), label='images'):
     fx, fy, cx, cy = pinhole(c)
     w, h = (W + DS - 1) // DS, (H + DS - 1) // DS
     R, t = world_to_cam(im)
-    pc = P @ torch.tensor(R, dtype=torch.float32, device='cuda').T + torch.tensor(t, dtype=torch.float32, device='cuda')
+    pc = P @ torch.tensor(R, dtype=torch.float32, device=dev).T + torch.tensor(t, dtype=torch.float32, device=dev)
     z = pc[:, 2]
     ok = z > ZMIN
     u = (pc[ok, 0] / z[ok] * fx + cx) / DS
@@ -52,7 +53,7 @@ for im in loom.track(sorted(imgs, key=lambda x: x['name']), label='images'):
     zz = z[ok]
     inb = (u >= 0) & (u < w) & (v >= 0) & (v < h)
     idx = v[inb].long() * w + u[inb].long()
-    zb = torch.full((h * w,), float('inf'), device='cuda').scatter_reduce(0, idx, zz[inb], 'amin')
+    zb = torch.full((h * w,), float('inf'), device=dev).scatter_reduce(0, idx, zz[inb], 'amin')
     zb = zb.view(h, w)
     # background seen through gaps between foreground points: behind the 5x5 nearest by > RATIO
     near = -torch.nn.functional.max_pool2d(-zb[None, None], 5, 1, 2)[0, 0]

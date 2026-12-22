@@ -3,6 +3,7 @@ id          = "profiles.rtx4060"
 name        = "8 GB (RTX 4060)"
 category    = "profiles"
 select      = "one"
+device      = "cuda"
 description = "8 GB GPU, tested on an RTX 4060 laptop. Also used for smaller cards; fit scripts lower settings to their memory. Images stay in host RAM, training resolution capped, earlier densify stop."
 
 [gpu]
@@ -25,6 +26,6 @@ data_device = "cpu"
 cap_max     = 1000000          # MCMC Gaussian cap; fit lowers it if VRAM is short
 
 [entries.main]
-run     = "../../platform/cuda13/check.sh"
+run     = "../../platform/cuda13/check.py"
 runtime = "system"
 outputs = {}

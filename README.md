@@ -8,8 +8,15 @@ trainer, …), and run them without knowing what is inside. Swap trainers (Inria
 
 ## Quick start
 
-You need Linux with an NVIDIA GPU (8 GB or more works best), its driver, and the CUDA 13 toolkit. No Rust
-and no 3DGS background needed.
+You need Linux or Windows 10 / 11 (64-bit), best with an NVIDIA GPU (8 GB or more). Without one,
+everything runs on the processor: slower, with smaller pictures and lighter splats. No Rust and no
+3DGS background needed.
+
+| | Trainers | Also needs |
+|---|---|---|
+| Linux, NVIDIA GPU | Inria 3DGS, 3DGUT, gsplat | driver, CUDA 13 toolkit |
+| Windows, NVIDIA GPU | gsplat | driver |
+| Linux or Windows, CPU only | gsplat | nothing |
 
 1. Install (into `~/sensorloom`; a few GB of Python packages the first time):
 
@@ -20,9 +27,16 @@ and no 3DGS background needed.
    It downloads the newest release, checks it, sets up the Python environments, and adds
    **Sensorloom Studio** to the app menu (and `loom`, `loom-studio` to `~/.local/bin`). Add
    setup options after `-s --`, e.g. `| bash -s -- -- --rig` for sensor rigs.
+
+   On **Windows**, in PowerShell (into `%USERPROFILE%\sensorloom`; also gets COLMAP and ffmpeg, no
+   administrator rights needed):
+
+   ```powershell
+   irm https://raw.githubusercontent.com/inruth/SensorLoom/main/scripts/install.ps1 | iex
+   ```
 2. Get the sample (160 drone photos of a tree with camera poses, 130 MB):
-   `~/sensorloom/scripts/get-sample.sh`.
-3. Start **Sensorloom Studio** from the app menu.
+   `~/sensorloom/scripts/get-sample.sh` (on Windows run it in Git Bash).
+3. Start **Sensorloom Studio** from the app menu or Start menu.
 4. **New run**: From *Photos with camera poses (COLMAP)*, *Choose folder…*
    `data/in/sample-tree`, **Start run**.
 5. **Runs** shows each step's progress and log. When it is done, **Open in SuperSplat** shows
@@ -48,16 +62,18 @@ can stay as they are for a first run.
 top bar; one click installs it, keeping your `data/`, `local/` and settings, and the version
 before stays in `~/sensorloom.previous`. *Setup* > *Install updates automatically* does it
 without asking (never while a run is going). From a terminal:
-`bash ~/sensorloom/scripts/install.sh` updates, `--rollback` goes back.
+`bash ~/sensorloom/scripts/install.sh` updates, `--rollback` goes back (Windows:
+`scripts\install.ps1 -Update`, `-Rollback`).
 
 ## Setup
 
-Needs Linux, an NVIDIA GPU with its driver, the CUDA 13 toolkit (`/usr/local/cuda-13.*`), and
-[uv](https://docs.astral.sh/uv/). Also `ffmpeg` (videos) and COLMAP 3.12 or newer (camera poses)
+**Linux** needs [uv](https://docs.astral.sh/uv/) and, to use an NVIDIA GPU, its driver and the CUDA 13 toolkit
+(`/usr/local/cuda-13.*`). Also `ffmpeg` (videos) and COLMAP 3.12 or newer (camera poses)
 on PATH, e.g. `sudo apt install ffmpeg colmap` if your distro's COLMAP is new enough.
 
 ```bash
 ./setup.sh            # torch + the Inria rasterizers + gsplat in ~/venvs/3dgs (Inria 3DGS, gsplat)
+./setup.sh --cpu      # without an NVIDIA GPU (also chosen when none is found)
 ./setup.sh --3dgut    # also NVIDIA 3DGUT in ~/src/3dgrut (slow: builds kaolin)
 ./setup.sh --ros      # also ~/venvs/ros for ROS 2 bags (ROS 2 must be installed)
 bin/loom doctor        # what each step needs and whether this machine has it
@@ -68,6 +84,18 @@ installed it installs it for your user with rustup (a C compiler is needed: `bui
 The release bundle ships the runner prebuilt, so there it skips this. `setup.sh` is safe to rerun. Other locations: `--venvs DIR`, `--3dgrut-dir DIR`, `--cuda DIR`;
 it writes them to `config/local.toml` (git-ignored; see `config/local.example.toml`). The app's
 **Setup** tab shows the same check as `bin/loom doctor`, with the fix for anything missing.
+
+**Windows**: `setup.ps1` does the same, and downloads COLMAP and ffmpeg if they are not on PATH.
+`-Cpu` ignores the GPU, `-Rig` adds sensor rigs. A release brings gsplat compiled; from a git
+checkout it is compiled here, which needs Visual Studio Build Tools and the CUDA 13 toolkit.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File setup.ps1
+bin\loom doctor
+```
+
+Inria 3DGS, 3DGUT and the ROS steps are Linux only; rig recordings (ROS 1 / ROS 2 bags) work on Windows
+through `-Rig`.
 
 ## Your own rig
 

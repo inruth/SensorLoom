@@ -5,6 +5,8 @@
 #
 #   ./setup.sh              gs venv: torch (CUDA 13), the Inria rasterizers from vendor/, gsplat,
 #                           pycolmap, opencv ... (enough for video -> splat with Inria 3DGS or gsplat)
+#   ./setup.sh --cpu        without an NVIDIA GPU (also chosen when there is none): CPU torch, gsplat and
+#                           Sensorloom's own CPU rasterizer; no CUDA toolkit needed
 #   ./setup.sh --3dgut      also NVIDIA 3DGUT (clones 3dgrut, runs its installer; slow: builds kaolin)
 #   ./setup.sh --rig        also the rig venv for sensor rigs from a rig file (LiDAR, cameras, IMU;
 #                           reads ROS 1 / ROS 2 bags without a ROS install)
@@ -27,10 +29,11 @@ GRUT_REPO="https://github.com/nv-tlabs/3dgrut.git"
 GRUT_COMMIT="dfd3d54"
 
 venvs="$HOME/venvs"; grut_dir="$HOME/src/3dgrut"; cuda=""
-do_grut=0; do_ros=0; do_rig=0
+do_grut=0; do_ros=0; do_rig=0; cpu=0
 setup_args=("$@")
 while [ $# -gt 0 ]; do
   case "$1" in
+    --cpu) cpu=1 ;;
     --3dgut) do_grut=1 ;;
     --ros) do_ros=1 ;;
     --rig) do_rig=1 ;;
@@ -38,7 +41,7 @@ while [ $# -gt 0 ]; do
     --venvs) venvs="$2"; shift ;;
     --3dgrut-dir) grut_dir="$2"; shift ;;
     --cuda) cuda="$2"; shift ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -53,7 +56,16 @@ local_lines=()   # what config/local.toml needs for non-default paths
 
 # ---- preflight
 step "Checking the basics"
-command -v nvidia-smi >/dev/null || fail "nvidia-smi not found: install the NVIDIA driver first."
+if [ "$cpu" = 0 ] && ! nvidia-smi >/dev/null 2>&1; then
+  echo "No NVIDIA GPU found (nvidia-smi): setting up for the CPU. With a GPU, install its driver and run this again."
+  cpu=1
+fi
+if [ "$cpu" = 1 ]; then
+  [ "$do_grut" = 0 ] || fail "--3dgut needs an NVIDIA GPU"
+  # with a GPU here, --cpu is a choice the runner has to know about
+  ! nvidia-smi >/dev/null 2>&1 || local_lines+=("[defaults]" 'platform = "cpu"')
+  TORCH_INDEX="https://download.pytorch.org/whl/cpu"
+else
 gpu="$(nvidia-smi --query-gpu=name,compute_cap --format=csv,noheader | head -1)"
 arch="$(echo "$gpu" | awk -F', ' '{print $NF}')"
 echo "GPU: $gpu"
@@ -64,6 +76,7 @@ fi
 [ -n "$cuda" ] && [ -x "$cuda/bin/nvcc" ] || fail "CUDA 13 toolkit not found (looked for /usr/local/cuda-13.*). Install it from NVIDIA, or pass --cuda DIR."
 "$cuda/bin/nvcc" --version | tail -1
 [ "$cuda" = /usr/local/cuda-13.1 ] || local_lines+=("[env]" "CUDA_HOME = \"$cuda\"")
+fi
 command -v uv >/dev/null || fail "uv not found. Install it (https://docs.astral.sh/uv/), e.g.: curl -LsSf https://astral.sh/uv/install.sh | sh"
 for t in ffmpeg colmap; do
   command -v $t >/dev/null || echo "note: $t not found on PATH (needed later: ffmpeg for videos, colmap for poses; see bin/loom doctor)"
@@ -79,10 +92,10 @@ if [ ! -x "$ROOT/bin/loom-cli" ]; then
     echo "Rust not found: installing it for this user with rustup (into ~/.rustup and ~/.cargo; your shell profile is not changed)"
     curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path
   fi
-  cargo build --release --locked -p loom-cli --manifest-path "$ROOT/app/Cargo.toml"
+  cargo build --release --locked -p loom-cli -p loom-raster --manifest-path "$ROOT/app/Cargo.toml"
 fi
 
-export CUDA_HOME="$cuda" PATH="$cuda/bin:$PATH" TORCH_CUDA_ARCH_LIST="$arch"
+[ "$cpu" = 1 ] || export CUDA_HOME="$cuda" PATH="$cuda/bin:$PATH" TORCH_CUDA_ARCH_LIST="$arch"
 
 # ---- gs venv
 gs="$venvs/3dgs"
@@ -90,10 +103,12 @@ step "gs venv: $gs"
 [ -x "$gs/bin/python" ] || uv venv --python 3.12 "$gs"
 uv pip install --python "$gs/bin/python" $TORCH --index-url "$TORCH_INDEX"
 uv pip install --python "$gs/bin/python" $GS_PACKAGES
-step "Building the Inria rasterizers from vendor/ for sm_$arch (a few minutes)"
-sub="$ROOT/vendor/gaussian-splatting/submodules"
-uv pip install --python "$gs/bin/python" --no-build-isolation \
-  "$sub/diff-gaussian-rasterization" "$sub/simple-knn" "$sub/fused-ssim"
+if [ "$cpu" = 0 ]; then
+  step "Building the Inria rasterizers from vendor/ for sm_$arch (a few minutes)"
+  sub="$ROOT/vendor/gaussian-splatting/submodules"
+  uv pip install --python "$gs/bin/python" --no-build-isolation \
+    "$sub/diff-gaussian-rasterization" "$sub/simple-knn" "$sub/fused-ssim"
+fi
 [ "$gs" = "$HOME/venvs/3dgs" ] || local_lines+=("[runtimes.gs]" "python = \"$gs/bin/python\"")
 
 # ---- 3DGUT

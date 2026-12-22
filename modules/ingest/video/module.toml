@@ -8,10 +8,10 @@ description = "Extract frames from any video ffmpeg can read, optionally keeping
 [check]                  # what `loom doctor` and Sensorloom Studio's Setup screen verify
 tools   = ["ffmpeg"]
 imports = { gs = ["cv2", "numpy"] }
-hint    = "sudo apt install ffmpeg; opencv comes with ./setup.sh."
+hint    = "Linux: sudo apt install ffmpeg. Windows: setup.ps1 installs it. opencv comes with setup too."
 
 [entries.main]
-run     = "extract.sh"
+run     = "extract.py"
 runtime = "gs"            # opencv for the sharpness pick
 inputs  = { video = "video" }
 outputs = { images = { type = "image_set", path = "." } }

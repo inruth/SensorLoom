@@ -1,0 +1,24 @@
+[module]
+id          = "profiles.cpu"
+name        = "CPU"
+category    = "profiles"
+select      = "one"
+device      = "cpu"      # --profile auto picks it on the cpu platform, and only there
+description = "No GPU: small images, a cap on the number of Gaussians and fewer iterations, so a run ends in reasonable time."
+
+[overrides."trainers.gsplat"]
+iterations         = 7000
+max_width          = 640
+data_device        = "cpu"
+densify_until_iter = 4000
+max_gaussians      = 150000
+cap_max            = 150000
+sh_degree          = 1
+
+[overrides."sfm.colmap"]
+use_gpu = false
+
+[entries.main]
+run     = "../../platform/cpu/check.py"
+runtime = "gs"
+outputs = {}

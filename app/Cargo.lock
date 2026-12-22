@@ -1369,18 +1369,17 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "loom-cli"
-version = "0.10.0"
+version = "0.11.0-rc1"
 dependencies = [
  "anyhow",
  "indexmap",
- "libc",
  "loom-core",
  "serde_json",
 ]
 
 [[package]]
 name = "loom-core"
-version = "0.10.0"
+version = "0.11.0-rc1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1391,18 +1390,22 @@ dependencies = [
  "serde_json",
  "sha2",
  "toml",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
+name = "loom-raster"
+version = "0.11.0-rc1"
+
+[[package]]
 name = "loom-studio"
-version = "0.10.0"
+version = "0.11.0-rc1"
 dependencies = [
  "anyhow",
  "chrono",
  "eframe",
  "image",
  "indexmap",
- "libc",
  "loom-core",
  "serde_json",
 ]

@@ -19,10 +19,10 @@ struct Server {
     files: Files,
 }
 
-/// 128 random bits as hex, from the kernel.
+/// 128 random bits as hex, from the system.
 fn token() -> Result<String, String> {
     let mut b = [0u8; 16];
-    std::fs::File::open("/dev/urandom").and_then(|mut f| std::io::Read::read_exact(&mut f, &mut b)).map_err(|e| e.to_string())?;
+    loom_core::sys::random(&mut b).map_err(|e| e.to_string())?;
     Ok(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 
@@ -84,7 +84,7 @@ fn serve(mut s: TcpStream, token: &str, files: &Files) -> std::io::Result<()> {
 /// Serve `ply` and open it in SuperSplat in the default browser.
 pub fn open_in_supersplat(ply: &Path) -> Result<(), String> {
     let url = format!("{EDITOR}?load={}", serve_url(ply)?);
-    std::process::Command::new("xdg-open").arg(url).spawn().map(|_| ()).map_err(|e| format!("cannot open the browser: {e}"))
+    loom_core::sys::open(url).map_err(|e| format!("cannot open the browser: {e}"))
 }
 
 /// The 127.0.0.1 URL `ply` is served at from now on.
@@ -103,6 +103,7 @@ fn serve_url(ply: &Path) -> Result<String, String> {
     Ok(format!("http://127.0.0.1:{}/{}/{i}/splat.ply", srv.port, srv.token))
 }
 
+#[cfg(not(windows))]
 fn uri_path(p: &Path) -> String {
     let mut out = String::new();
     for b in p.to_string_lossy().bytes() {
@@ -117,6 +118,17 @@ fn uri_path(p: &Path) -> String {
 
 /// Open the folder holding `file` in the file manager, with the file selected where supported.
 pub fn show_in_folder(file: &Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", file.display())).spawn();
+    }
+    #[cfg(not(windows))]
+    show_in_folder_dbus(file);
+}
+
+#[cfg(not(windows))]
+fn show_in_folder_dbus(file: &Path) {
     let dbus = std::process::Command::new("dbus-send")
         .args(["--session", "--print-reply", "--dest=org.freedesktop.FileManager1", "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1.ShowItems"])
         .arg(format!("array:string:file://{}", uri_path(file)))
@@ -126,7 +138,7 @@ pub fn show_in_folder(file: &Path) {
         .unwrap_or(false);
     if !dbus {
         if let Some(d) = file.parent() {
-            let _ = std::process::Command::new("xdg-open").arg(d).spawn();
+            let _ = loom_core::sys::open(d);
         }
     }
 }

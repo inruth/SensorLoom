@@ -16,7 +16,7 @@ order = 4
 bag = { type = "ros2bag", help = "rosbag2 folder (metadata.yaml + .mcap / .db3)" }
 
 [select]
-platform = "cuda13"
+platform = "auto"
 profiles = "auto"
 trainers = "inria3dgs"
 

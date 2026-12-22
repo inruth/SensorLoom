@@ -1,18 +1,32 @@
 //! Running one entry: environment, process group, output parsing, `<entry>.status.json`.
-use crate::context::Context;
+use crate::context::{Context, Runtime};
 use crate::manifest::{Entry, Module};
 use crate::params::PVal;
-use crate::util::{hostname, now_iso, resolve, shlex_quote, strip_ansi, write_json};
+use crate::sys;
+use crate::util::{hostname, now_iso, resolve, strip_ansi, write_json};
 use crate::{bail_cfg, Result};
 use indexmap::IndexMap;
 use serde_json::{json, Map, Value as J};
 use std::io::{Read, Write};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+
+/// A program with its arguments, in the runtime it runs in.
+#[derive(Debug, Clone)]
+pub struct Launch {
+    pub runtime: Runtime,
+    pub program: String,
+    pub args: Vec<String>,
+}
+
+impl Launch {
+    fn command(&self) -> std::process::Command {
+        self.runtime.command(&self.program, &self.args)
+    }
+}
 
 /// Everything needed to run one entry, validated, with no side effects yet.
 #[derive(Debug, Clone)]
@@ -27,9 +41,11 @@ pub struct Job {
     pub inputs: IndexMap<String, String>,
     pub params: IndexMap<String, PVal>,
     pub patterns: Vec<(regex::Regex, Option<String>)>,
+    /// `launch` as a shell command line, for display
     pub cmd: String,
-    /// command of the entry's `fit` script, run before each attempt
-    pub fit_cmd: Option<String>,
+    pub launch: Launch,
+    /// the entry's `fit` script, run before each attempt
+    pub fit: Option<Launch>,
 }
 
 pub fn prepare_entry(
@@ -74,7 +90,7 @@ pub fn prepare_entry(
         env.insert(k.into(), v);
     }
     let pp: Vec<String> = [Some(s(&root.join("lib"))), env.get("PYTHONPATH").cloned()].into_iter().flatten().filter(|x| !x.is_empty()).collect();
-    env.insert("PYTHONPATH".into(), pp.join(":"));
+    env.insert("PYTHONPATH".into(), pp.join(&sys::PATH_SEP.to_string()));
     for (k, rt) in &ctx.runtimes {
         env.insert(format!("LOOM_PY_{}", k.to_uppercase()), rt.python.clone());
     }
@@ -97,25 +113,24 @@ pub fn prepare_entry(
         bail_cfg!("{mid}:{entry_name}: {} not found", script.display());
     }
     let Some(rt) = ctx.runtimes.get(&entry.runtime) else { bail_cfg!("{mid}: unknown runtime '{}'", entry.runtime) };
-    let mut pre: String = rt.source.iter().map(|x| format!("source {}; ", shlex_quote(x))).collect();
-    if let Some(a) = &rt.activate {
-        pre += &format!("source {}; ", shlex_quote(a));
-    }
-    let run_of = |p: &Path| {
-        if p.extension().is_some_and(|e| e == "py") {
-            format!("exec {} -u", shlex_quote(&rt.python))
+    let launch = |p: &Path| -> Result<Launch> {
+        let (program, args) = if p.extension().is_some_and(|e| e == "py") {
+            (rt.python.clone(), vec!["-u".to_string(), s(p)])
+        } else if cfg!(windows) {
+            bail_cfg!("{mid}:{entry_name}: {} is a shell script, which only runs on Linux", p.display())
         } else {
-            "exec bash".into()
-        }
+            ("bash".to_string(), vec![s(p)])
+        };
+        Ok(Launch { runtime: rt.clone(), program, args })
     };
-    let run = run_of(&script);
-    let fit_cmd = match &entry.fit {
+    let main = launch(&script)?;
+    let fit = match &entry.fit {
         Some(f) => {
             let fp = module.dir.join(f);
             if !fp.exists() {
                 bail_cfg!("{mid}:{entry_name}: fit script {} not found", fp.display());
             }
-            Some(format!("{pre}{} {}", run_of(&fp), shlex_quote(&s(&fp))))
+            Some(launch(&fp)?)
         }
         None => None,
     };
@@ -138,8 +153,9 @@ pub fn prepare_entry(
         inputs,
         params,
         patterns,
-        cmd: format!("{pre}{run} {}", shlex_quote(&s(&script))),
-        fit_cmd,
+        cmd: rt.shell_line(&main.program, &main.args),
+        launch: main,
+        fit,
     })
 }
 
@@ -292,7 +308,7 @@ pub fn execute(job: &Job, cancel: &AtomicBool, echo: bool) -> std::result::Resul
     let mut log = std::fs::File::create(&log_path).map_err(|e| fail(format!("{}: {e}", log_path.display())))?;
     let log_s = log_path.display().to_string();
 
-    let fitted = job.fit_cmd.is_some();
+    let fitted = job.fit.is_some();
     let mut machine = fitted.then(crate::machine::Machine::load);
     let mut env = job.env.clone();
     let mut attempts: Vec<J> = Vec::new();
@@ -304,7 +320,7 @@ pub fn execute(job: &Job, cancel: &AtomicBool, echo: bool) -> std::result::Resul
         attempt_no += 1;
         let mut changes = IndexMap::<String, String>::new();
         let mut mem = Map::new();
-        if let (Some(fc), Some(m)) = (&job.fit_cmd, &machine) {
+        if let (Some(fc), Some(m)) = (&job.fit, &machine) {
             let (bram, bvram) = m.budget();
             for (k, v) in [
                 ("LOOM_MEM_RAM_MB", bram.to_string()),
@@ -319,7 +335,7 @@ pub fn execute(job: &Job, cancel: &AtomicBool, echo: bool) -> std::result::Resul
             mem.insert("budget_ram_mb".into(), json!(bram));
             mem.insert("budget_vram_mb".into(), json!(bvram));
             st.update(false, &[("stage", json!("fit"))]);
-            let fit_out = Command::new("bash").arg("-c").arg(fc).env_clear().envs(&env).current_dir(out).stdin(Stdio::null()).output();
+            let fit_out = fc.command().env_clear().envs(&env).current_dir(out).stdin(Stdio::null()).output();
             let fit_out = match fit_out {
                 Ok(o) => o,
                 Err(e) => break Err(fail(format!("{mid}:{name}: fit did not start: {e}"))),
@@ -495,24 +511,9 @@ fn run_process(
     let (mid, name) = (&job.mid, &job.name);
     let fail = |msg: String| Stopped { state: "failed", msg };
     let (reader, writer) = std::io::pipe().map_err(|e| fail(format!("pipe: {e}")))?;
-    let mut cmd = Command::new("bash");
-    cmd.arg("-c")
-        .arg(&job.cmd)
-        .env_clear()
-        .envs(env)
-        .current_dir(out)
-        .stdin(Stdio::null())
-        .stdout(writer.try_clone().map_err(|e| fail(format!("pipe: {e}")))?)
-        .stderr(writer);
-    // own session = own process group, so stopping reaches every child (colmap, torch workers, ...)
-    // SAFETY: setsid is async-signal-safe and touches no parent state.
-    unsafe {
-        cmd.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
-    let mut child = match cmd.spawn() {
+    let mut cmd = job.launch.command();
+    cmd.env_clear().envs(env).current_dir(out).stdin(Stdio::null()).stdout(writer.try_clone().map_err(|e| fail(format!("pipe: {e}")))?).stderr(writer);
+    let (mut child, group) = match sys::spawn_group(&mut cmd) {
         Ok(c) => c,
         Err(e) => {
             st.update(false, &[("state", json!("failed")), ("error", json!(format!("spawn: {e}")))]);
@@ -529,7 +530,7 @@ fn run_process(
     let mut killed = false;
     let grace = Duration::from_secs_f64(job.entry.stop_grace.max(0.0));
     let mut stdout = std::io::stdout();
-    let has_gpu = std::path::Path::new("/dev/nvidiactl").exists();
+    let has_gpu = !crate::util::gpu_query().is_empty();
     let (mut peak_ram, mut peak_vram) = (0u64, 0u64);
     let mut last_sample = Instant::now() - Duration::from_secs(10);
     loop {
@@ -546,7 +547,7 @@ fn run_process(
         }
         if last_sample.elapsed() >= Duration::from_secs(2) {
             last_sample = Instant::now();
-            let (rss, pids) = crate::machine::group_rss(pid);
+            let (rss, pids) = group.usage();
             peak_ram = peak_ram.max(rss);
             if has_gpu && !pids.is_empty() {
                 peak_vram = peak_vram.max(crate::machine::pids_vram(&pids));
@@ -555,13 +556,12 @@ fn run_process(
         if cancel.load(Ordering::SeqCst) {
             match term_at {
                 None => {
-                    eprintln!("\nloom: stopping {mid}:{name} (SIGKILL in {} s)", grace.as_secs_f64());
-                    // SAFETY: plain syscall on the entry's own process group.
-                    unsafe { libc::killpg(pid, libc::SIGTERM) };
+                    eprintln!("\nloom: stopping {mid}:{name} (killed in {} s if it does not)", grace.as_secs_f64());
+                    group.terminate();
                     term_at = Some(Instant::now());
                 }
                 Some(t) if !killed && t.elapsed() >= grace => {
-                    unsafe { libc::killpg(pid, libc::SIGKILL) };
+                    group.kill();
                     killed = true;
                 }
                 _ => {}
@@ -570,7 +570,7 @@ fn run_process(
     }
     let _ = rd.join();
     let rc = match child.wait() {
-        Ok(s) => s.code().unwrap_or_else(|| -std::os::unix::process::ExitStatusExt::signal(&s).unwrap_or(0)),
+        Ok(s) => sys::exit_code(&s),
         Err(_) => -1,
     };
     let _ = log.flush();

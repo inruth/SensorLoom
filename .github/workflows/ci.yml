@@ -1,11 +1,12 @@
 # Build and test on every push and pull request, inside Ubuntu 22.04 (the oldest glibc the
 # release binaries support), with a dry-run of every pipeline through bin/loom; job checks: Rust and
-# Python formatting, Python lint and the Python tests.
+# Python formatting, Python lint and the Python tests; job cpu: setup without a GPU and a short real
+# training on Linux and Windows. Windows with a GPU is only built, not run (no GPU on the runners).
 name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, windows-cpu]
   pull_request:
   workflow_dispatch:
 
@@ -84,7 +85,129 @@ jobs:
           touch /tmp/quest.zip && bin/loom pipeline pipelines/quest_to_splat.toml --input capture=/tmp/quest.zip --name ci --dry-run
           bin/loom pipeline pipelines/quest_to_splat.toml --input capture=/tmp/quest.zip --name ci --select trainers=3dgut --dry-run
           bin/loom pipeline pipelines/rig_check.toml --input bag=/tmp/bag --input rig=rigs/examples/smapper-light.toml --name ci --dry-run
+          # without a GPU
+          LOOM_GPU="" bin/loom pipeline pipelines/video_to_splat.toml --input video=/tmp/clip.mp4 --name ci --dry-run | grep platform.cpu
+          LOOM_GPU="" bin/loom pipeline pipelines/quest_to_splat.toml --input capture=/tmp/quest.zip --name ci --dry-run
           # the rig template, copied into local/ the way docs/templates/README.md says
           mkdir -p local/modules/fusion local/pipelines
           cp -r docs/templates/fusion/myrig local/modules/fusion/ && cp docs/templates/pipelines/myrig.toml local/pipelines/
           bin/loom pipeline local/pipelines/myrig.toml --input bag=/tmp/bag --name ci --dry-run
+
+  cpu:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      LOOM: app/target/release/loom-cli   # bin/loom and bin\loom.cmd start this one
+    defaults:
+      run:
+        shell: bash   # Git Bash on Windows
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: System packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends ffmpeg \
+            libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            app/target
+          key: cargo-${{ matrix.os }}-${{ hashFiles('app/Cargo.lock') }}
+
+      - name: Build
+        working-directory: app
+        run: cargo build --locked --release
+
+      - name: Test
+        working-directory: app
+        run: cargo test --locked --release
+
+      - name: uv
+        if: runner.os == 'Linux'
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Set up (setup.sh --cpu --rig)
+        if: runner.os == 'Linux'
+        run: ./setup.sh --cpu --rig
+
+      # Windows PowerShell 5.1, the one every Windows has
+      - name: Set up (setup.ps1 -Rig)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1 -Rig
+
+      - name: Python tests, with the CPU rasterizer
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            export PATH="$HOME/.local/bin:$PATH" PYTHONUTF8=1; py="$HOME/venvs/3dgs/Scripts/python.exe"
+          else
+            py="$HOME/venvs/3dgs/bin/python"
+          fi
+          uv pip install --python "$py" pytest rosbags==0.11.11 av==19.1.0
+          "$py" -m pytest -q tests
+
+      - name: The steps for this machine are ready
+        run: |
+          "$LOOM" doctor || true
+          for m in trainers.gsplat sfm.colmap ingest.video eval.masked_metrics fusion.rig; do
+            "$LOOM" doctor --json | python -c "import json,sys; m=json.load(sys.stdin)['modules']['$m']; sys.exit(0 if m['ok'] else '$m: ' + str(m))"
+          done
+
+      - name: Frames from a video
+        run: |
+          export PATH="$PATH:$LOCALAPPDATA/sensorloom/tools/ffmpeg"
+          ffmpeg -loglevel error -f lavfi -i testsrc2=size=640x360:rate=30:duration=3 clip.mp4
+          "$LOOM" run ingest.video --in video=clip.mp4 --out data/out/frames --set sharp_pick=3
+          [ "$(ls data/out/frames/images | wc -l)" -ge 5 ]
+
+      - name: Train a splat without a GPU
+        run: |
+          scripts/get-sample.sh
+          "$LOOM" pipeline pipelines/colmap_to_splat.toml --input dataset=data/in/sample-tree --name cpu \
+            --enable split --enable render --enable eval --set train.iterations=300 --set train.max_width=320
+          "$LOOM" status data/out/cpu
+          test -s data/out/cpu/train/splat.ply
+
+      # through the .cmd file, as a user types it
+      - name: bin\loom
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          bin\loom list
+          if errorlevel 1 exit /b 1
+          bin\loom status data\out\cpu
+
+      - name: Release bundle, installer, update and rollback
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          app\release.ps1 -NoTest
+          $zip = (Get-ChildItem app\dist\*.zip | Select-Object -First 1).FullName
+          $dir = Join-Path $env:RUNNER_TEMP 'sl'
+          scripts\install.ps1 -Zip $zip -Dir $dir -NoSetup
+          New-Item -ItemType Directory "$dir\data" | Out-Null
+          Set-Content "$dir\data\mine.txt" 'x'
+          scripts\install.ps1 -Zip $zip -Dir $dir -NoSetup -Update
+          scripts\install.ps1 -Dir $dir -Rollback
+          foreach ($f in 'data\mine.txt', 'bin\loom-studio.exe', 'bin\loom_raster.dll', 'VERSION') { if (-not (Test-Path "$dir\$f")) { throw "$f is gone" } }
+          & "$dir\bin\loom.cmd" list
+          if ($LASTEXITCODE -ne 0) { throw 'bin\loom of the bundle does not run' }
+
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Windows'
+        with:
+          name: windows-bundle
+          path: app/dist/*.zip
+          retention-days: 7

@@ -1,0 +1,9 @@
+[package]
+name = "loom-raster"
+description = "Differentiable Gaussian rasterizer on the CPU, a C library for lib/loom_raster.py"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+name = "loom_raster"
+crate-type = ["cdylib", "rlib"]

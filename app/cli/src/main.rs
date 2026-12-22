@@ -3,7 +3,7 @@
 //! a training run; the GUI only reads `run.json` / `status.json` and signals the runner.
 use indexmap::IndexMap;
 use loom_core::plan::{self, Request};
-use loom_core::{params, runs, util, ConfigError, Context, Modules};
+use loom_core::{params, runs, sys, util, ConfigError, Context, Modules};
 use serde_json::Value as J;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,10 +31,10 @@ More: docs/GUIDE.md (usage) and docs/MODULES.md (the module contract).
 static CANCEL: AtomicBool = AtomicBool::new(false);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 
-extern "C" fn on_signal(_sig: libc::c_int) {
+extern "C" fn on_signal(_sig: i32) {
     if !ACTIVE.load(Ordering::SeqCst) {
         // still planning: nothing to clean up
-        unsafe { libc::_exit(130) };
+        sys::exit_now(130);
     }
     CANCEL.store(true, Ordering::SeqCst); // the executor stops the entry group
 }
@@ -109,10 +109,7 @@ fn main() {
         print!("{USAGE}");
         return;
     }
-    unsafe {
-        libc::signal(libc::SIGINT, on_signal as *const () as libc::sighandler_t);
-        libc::signal(libc::SIGTERM, on_signal as *const () as libc::sighandler_t);
-    }
+    sys::on_stop(on_signal, None);
     let root = root();
     let rest = &argv[2..];
     match cmd.as_str() {
@@ -141,7 +138,7 @@ fn cmd_list(root: &Path) {
 
 fn cmd_show(root: &Path, a: Args) {
     let mods = Modules::load(root).or_die();
-    let ctx = Context::new(&mods, &a.one("platform").unwrap_or("cuda13".into()), &a.one("profile").unwrap_or("auto".into())).or_die();
+    let ctx = Context::new(&mods, &a.one("platform").unwrap_or("auto".into()), &a.one("profile").unwrap_or("auto".into())).or_die();
     let m = mods.get(a.pos.first().unwrap_or_else(|| die("show <module>")), None).or_die();
     println!("{}  ({})\n  {}", m.id, m.dir.strip_prefix(root).unwrap_or(&m.dir).display(), m.description);
     for (en, e) in &m.entries {
@@ -162,7 +159,7 @@ fn cmd_show(root: &Path, a: Args) {
 
 fn cmd_doctor(root: &Path, a: Args) {
     let mods = Modules::load(root).or_die();
-    let r = loom_core::doctor::check(&mods, &a.one("platform").unwrap_or("cuda13".into()), &a.one("profile").unwrap_or("auto".into())).or_die();
+    let r = loom_core::doctor::check(&mods, &a.one("platform").unwrap_or("auto".into()), &a.one("profile").unwrap_or("auto".into())).or_die();
     if a.flag("json") {
         println!("{}", serde_json::to_string_pretty(&r).unwrap());
     } else {
@@ -181,7 +178,7 @@ fn exit_for(state: &str) -> i32 {
 
 fn cmd_run(root: &Path, a: Args) {
     let mods = Modules::load(root).or_die();
-    let mut ctx = Context::new(&mods, &a.one("platform").unwrap_or("cuda13".into()), &a.one("profile").unwrap_or("auto".into())).or_die();
+    let mut ctx = Context::new(&mods, &a.one("platform").unwrap_or("auto".into()), &a.one("profile").unwrap_or("auto".into())).or_die();
     if let Some(n) = &ctx.auto_note {
         println!("loom: {n}");
     }
@@ -237,6 +234,7 @@ fn cmd_pipeline(root: &Path, a: Args, argv: &[String]) {
         return;
     }
     ACTIVE.store(true, Ordering::SeqCst);
+    sys::on_stop(on_signal, Some(p.run_dir.clone()));
     let mut command = vec!["loom-cli".to_string()];
     command.extend(argv[1..].iter().cloned());
     match plan::run(&p, root, &CANCEL, true, command) {

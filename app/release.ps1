@@ -1,0 +1,40 @@
+<#
+Builds Sensorloom Studio on Windows and packages it: app\dist\sensorloom-<version>-windows-x86_64.zip
+(+ .sha256), the repo at HEAD plus bin\loom-studio.exe, bin\loom-cli.exe and bin\loom_raster.dll.
+A gsplat wheel in -Wheels (built by .github/workflows/release.yml) goes into wheels\, so users need
+no compiler. The Linux bundle is app/release.sh.
+#>
+param([switch]$NoTest, [string]$Wheels = '')
+$ErrorActionPreference = 'Stop'
+$app = $PSScriptRoot
+$root = Split-Path $app
+$version = [regex]::Match((Get-Content (Join-Path $app 'Cargo.toml') -Raw), '(?ms)^\[workspace\.package\].*?^version\s*=\s*"(.*?)"').Groups[1].Value
+if (-not $version) { throw 'no version in [workspace.package] of app/Cargo.toml' }
+$name = "sensorloom-$version-windows-x86_64"
+function Run($exe) { & $exe @args; if ($LASTEXITCODE -ne 0) { throw "$exe $args failed" } }
+
+Push-Location $app
+try {
+  Run cargo build --release --locked
+  if (-not $NoTest) { Run cargo test --release --locked }
+} finally { Pop-Location }
+
+$dist = Join-Path $app 'dist'
+$stage = Join-Path $dist $name
+Remove-Item -Recurse -Force $stage, "$stage.zip", "$stage.zip.sha256" -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force $dist | Out-Null
+Run git -C $root archive --format=zip --prefix="$name/" -o "$stage.src.zip" HEAD
+Expand-Archive "$stage.src.zip" $dist
+Remove-Item "$stage.src.zip"
+Copy-Item (Join-Path $app 'target\release\loom-studio.exe'), (Join-Path $app 'target\release\loom-cli.exe'), (Join-Path $app 'target\release\loom_raster.dll') (Join-Path $stage 'bin')
+if ($Wheels) {
+  New-Item -ItemType Directory (Join-Path $stage 'wheels') | Out-Null
+  Copy-Item (Join-Path $Wheels 'gsplat-*.whl') (Join-Path $stage 'wheels')
+}
+$commit = (& git -C $root rev-parse HEAD)
+$built = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+[IO.File]::WriteAllText((Join-Path $stage 'VERSION'), "$version`ncommit $commit`nbuilt $built on Windows x86_64`n")
+Compress-Archive $stage "$stage.zip"
+$hash = (Get-FileHash "$stage.zip" -Algorithm SHA256).Hash.ToLower()
+[IO.File]::WriteAllText("$stage.zip.sha256", "$hash  $name.zip`n")
+Write-Host "release: $stage.zip"

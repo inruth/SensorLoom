@@ -4,6 +4,7 @@
 //! nvidia-smi call, which OOM killer runs) and then only updated when the learned headroom
 //! changes. A budget is "free now minus headroom % of the total"; the headroom grows after an
 //! out-of-memory failure and shrinks slowly after successful runs.
+use crate::sys::meminfo;
 use crate::util::now_iso;
 use std::path::PathBuf;
 use std::process::Command;
@@ -39,8 +40,7 @@ pub struct Machine {
 }
 
 pub fn path() -> PathBuf {
-    let base =
-        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config"));
+    let base = crate::sys::config_dir();
     let p = base.join("sensorloom/machine.toml");
     // the profile of the app's earlier name (gsp) carries over: headroom learned from past runs
     let old = base.join("gsp/machine.toml");
@@ -51,16 +51,9 @@ pub fn path() -> PathBuf {
     p
 }
 
-/// (total, available) MiB from /proc/meminfo, and swap total.
-pub fn meminfo() -> (u64, u64, u64) {
-    let s = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
-    let get = |k: &str| s.lines().find(|l| l.starts_with(k)).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0) / 1024;
-    (get("MemTotal:"), get("MemAvailable:"), get("SwapTotal:"))
-}
-
 /// (name, total, used, free) MiB of the first GPU, if nvidia-smi works.
 pub fn gpu() -> Option<(String, u64, u64, u64)> {
-    let o = Command::new("nvidia-smi").args(["--query-gpu=name,memory.total,memory.used,memory.free", "--format=csv,noheader,nounits"]).output().ok()?;
+    let o = crate::sys::quiet("nvidia-smi").args(["--query-gpu=name,memory.total,memory.used,memory.free", "--format=csv,noheader,nounits"]).output().ok()?;
     let line = String::from_utf8_lossy(&o.stdout).lines().next()?.to_string();
     let f: Vec<&str> = line.split(',').map(str::trim).collect();
     let n = |i: usize| f.get(i).and_then(|x| x.parse::<u64>().ok());
@@ -68,6 +61,9 @@ pub fn gpu() -> Option<(String, u64, u64, u64)> {
 }
 
 fn oom_killer() -> String {
+    if cfg!(windows) {
+        return "none".into();
+    }
     if let Ok(rd) = std::fs::read_dir("/proc") {
         for e in rd.flatten() {
             let p = e.path();
@@ -204,34 +200,9 @@ impl Machine {
     }
 }
 
-/// Memory (MiB, resident + swapped out) and pids of process group `pgid`.
-pub fn group_rss(pgid: i32) -> (u64, Vec<i32>) {
-    let mut kib = 0;
-    let mut pids = Vec::new();
-    if let Ok(rd) = std::fs::read_dir("/proc") {
-        for e in rd.flatten() {
-            let Ok(pid) = e.file_name().to_string_lossy().parse::<i32>() else { continue };
-            let Ok(stat) = std::fs::read_to_string(e.path().join("stat")) else { continue };
-            let Some(after) = stat.rfind(')').map(|i| &stat[i + 2..]) else { continue };
-            // after "pid (comm) ": state ppid pgrp ...
-            if after.split_whitespace().nth(2).and_then(|x| x.parse::<i32>().ok()) != Some(pgid) {
-                continue;
-            }
-            pids.push(pid);
-            let status = std::fs::read_to_string(e.path().join("status")).unwrap_or_default();
-            for l in status.lines() {
-                if l.starts_with("VmRSS:") || l.starts_with("VmSwap:") {
-                    kib += l.split_whitespace().nth(1).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0);
-                }
-            }
-        }
-    }
-    (kib / 1024, pids)
-}
-
 /// VRAM (MiB) used by `pids` according to nvidia-smi.
 pub fn pids_vram(pids: &[i32]) -> u64 {
-    let Ok(o) = Command::new("nvidia-smi").args(["--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"]).output() else {
+    let Ok(o) = crate::sys::quiet("nvidia-smi").args(["--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"]).output() else {
         return 0;
     };
     String::from_utf8_lossy(&o.stdout)

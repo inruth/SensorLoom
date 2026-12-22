@@ -150,8 +150,19 @@ pub fn plan_with_gpu(mods: &Modules, req: &Request, gpu: &dyn Fn() -> String) ->
         sel.insert("profiles".into(), p.clone());
     }
     let mut ctx =
-        Context::with_gpu(mods, sel.get("platform").map(String::as_str).unwrap_or("cuda13"), sel.get("profiles").map(String::as_str).unwrap_or("auto"), gpu)?;
+        Context::with_gpu(mods, sel.get("platform").map(String::as_str).unwrap_or("auto"), sel.get("profiles").map(String::as_str).unwrap_or("auto"), gpu)?;
     ctx.set_preset(root, req.preset.as_deref())?;
+    sel.insert("platform".into(), short(&ctx.platform.id));
+    // a module the pipeline suggests may need a GPU: without one, take the first of its kind that does not
+    for (slot, choice) in sel.iter_mut().filter(|(k, _)| *k != "platform" && *k != "profiles") {
+        let Ok(m) = mods.get(choice, Some(slot)) else { continue };
+        let Some(why) = m.unusable(ctx.device()) else { continue };
+        match mods.in_category(slot).find(|x| x.unusable(ctx.device()).is_none()) {
+            Some(other) if !req.select.contains_key(slot) => *choice = short(&other.id),
+            Some(other) => bail_cfg!("{why}; use --select {slot}={}", short(&other.id)),
+            None => bail_cfg!("{why}"),
+        }
+    }
     let ext = &req.inputs;
     for (name, spec) in &pl.inputs {
         if !ext.contains_key(name) && !spec.optional {
@@ -205,6 +216,9 @@ pub fn plan_with_gpu(mods: &Modules, req: &Request, gpu: &dyn Fn() -> String) ->
         for (oname, o) in &entry.outputs {
             outputs.insert(format!("{}.{oname}", n.id), out_dir.join(&o.path));
         }
+        if let Some(why) = m.unusable(ctx.device()) {
+            bail_cfg!("node {}: {why}", n.id);
+        }
         let cli = kv(&req.sets.iter().filter_map(|s| s.strip_prefix(&format!("{}.", n.id)).map(str::to_string)).collect::<Vec<_>>())?;
         let resolved = params::resolve(m, &ctx.profile, ctx.preset.as_ref(), Some(&n.params), &cli)?;
         if skipping && Some(&n.id) != req.from.as_ref() {
@@ -243,15 +257,14 @@ pub fn plan_with_gpu(mods: &Modules, req: &Request, gpu: &dyn Fn() -> String) ->
     Ok(Plan { request: req.clone(), pipeline: pl, name, run_dir, ctx, select: sel, nodes })
 }
 
+/// `trainers.gsplat` -> `gsplat`
+fn short(id: &str) -> String {
+    id.split_once('.').map_or(id, |x| x.1).to_string()
+}
+
 fn git_info(root: &Path) -> J {
     let g = |args: &[&str]| -> String {
-        std::process::Command::new("git")
-            .arg("-C")
-            .arg(root)
-            .args(args)
-            .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-            .unwrap_or_default()
+        crate::sys::quiet("git").arg("-C").arg(root).args(args).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
     };
     let opt = |s: String| if s.is_empty() { J::Null } else { json!(s) };
     json!({
@@ -363,12 +376,12 @@ pub fn run(plan: &Plan, root: &Path, cancel: &AtomicBool, echo: bool, command: V
         // a link left from sharing: replaced below, never written through
         let here = run_dir.join(&n.id);
         if (n.job.is_some() || n.shared.is_some()) && here.is_symlink() {
-            std::fs::remove_file(&here)?;
+            crate::sys::unlink_dir(&here)?;
         }
         if let Some(sh) = &n.shared {
             let all = resolve(run_dir.parent().unwrap_or(run_dir));
             let to = sh.dir.strip_prefix(&all).map(|p| Path::new("..").join(p)).unwrap_or(sh.dir.clone());
-            std::os::unix::fs::symlink(to, &here)?;
+            crate::sys::link_dir(&to, &here)?;
         }
     }
     let mut outcome = Outcome { state: "ok", msg: None };

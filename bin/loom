@@ -18,7 +18,7 @@ if [ -n "$CARGO" ]; then
            \( -name '*.rs' -o -name Cargo.toml -o -name Cargo.lock \) -newer "$CLI" -print -quit || echo missing)"
   if [ -n "$stale" ]; then
     echo "loom: building the runner (app/cli, once after each update) ..." >&2
-    "$CARGO" build --release --locked -q -p loom-cli --manifest-path "$ROOT/app/Cargo.toml" >&2
+    "$CARGO" build --release --locked -q -p loom-cli -p loom-raster --manifest-path "$ROOT/app/Cargo.toml" >&2
   fi
 fi
 [ -x "$CLI" ] || { echo "loom: the runner (loom-cli) is not built yet: run ./setup.sh, or: cd app && cargo build --release -p loom-cli" >&2; exit 2; }

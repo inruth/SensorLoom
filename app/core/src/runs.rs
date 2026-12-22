@@ -100,17 +100,16 @@ pub fn tail(path: &Path, max_bytes: u64) -> String {
 pub fn stop(detail: &RunDetail) -> Result<String, String> {
     let pid = detail.record.get("pid").and_then(J::as_i64).unwrap_or(0);
     if detail.state == "running" && pid_alive(pid) {
-        // SAFETY: plain syscall.
-        unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
-        return Ok(format!("sent SIGTERM to runner {pid}"));
+        crate::sys::stop_runner(pid, &detail.dir);
+        return Ok(format!("asked runner {pid} to stop"));
     }
     for (_, st) in &detail.nodes {
         if let Some(st) = st {
             if st.get("state").and_then(J::as_str) == Some("running") {
                 if let Some(epid) = st.get("pid").and_then(J::as_i64) {
                     if pid_alive(epid) {
-                        unsafe { libc::killpg(epid as libc::pid_t, libc::SIGTERM) };
-                        return Ok(format!("runner gone; sent SIGTERM to entry group {epid}"));
+                        crate::sys::stop_group(epid);
+                        return Ok(format!("runner gone; asked step {epid} to stop"));
                     }
                 }
             }

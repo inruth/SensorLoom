@@ -3,11 +3,11 @@ id          = "trainers.gsplat"
 name        = "gsplat"
 category    = "trainers"
 select      = "one"
-description = "nerfstudio gsplat (Apache-2.0, pip `gsplat` in the gs runtime). Own compact trainer: masked L1+SSIM, classic densification or (experimental) MCMC with a Gaussian cap, optional antialiasing. Exports Inria-layout splat.ply, so render/eval/cleanup work as for Inria."
+description = "nerfstudio gsplat (Apache-2.0, pip `gsplat` in the gs runtime); also trains without a GPU. Own compact trainer: masked L1+SSIM, classic densification or (experimental) MCMC with a Gaussian cap, optional antialiasing. Exports Inria-layout splat.ply, so render/eval/cleanup work as for Inria."
 requires    = ["platform", "profiles"]
 
 [check]                  # what `loom doctor` and Sensorloom Studio's Setup screen verify
-imports = { gs = ["torch", "gsplat", "simple_knn", "plyfile", "cv2"] }
+imports = { gs = ["torch", "gsplat", "scipy", "plyfile", "cv2"] }
 hint    = "./setup.sh (installs gsplat 1.5.3)."
 
 [entries.main]
@@ -50,6 +50,11 @@ help    = "default: classic clone/split/prune densification (like Inria). mcmc (
 type = "int"
 default = 1000000
 help = "mcmc only: maximum number of Gaussians (VRAM knob; fit lowers it to the budget)."
+
+[params.max_gaussians]
+type = "int"
+default = 0
+help = "default strategy: stop adding Gaussians at about this many (a densification step may pass it a little). 0 = no limit. Set by the CPU profile."
 
 [params.densify_until_iter]
 type = "int"

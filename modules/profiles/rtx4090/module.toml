@@ -3,6 +3,7 @@ id          = "profiles.rtx4090"
 name        = "24 GB (RTX 4090)"
 category    = "profiles"
 select      = "one"
+device      = "cuda"
 description = "24 GB or larger GPU (RTX 4090 / 3090 class). Images on the GPU, higher training resolution, standard densify schedule."
 
 [gpu]
@@ -25,6 +26,6 @@ data_device = "cuda"
 cap_max     = 3000000
 
 [entries.main]
-run     = "../../platform/cuda13/check.sh"
+run     = "../../platform/cuda13/check.py"
 runtime = "system"
 outputs = {}

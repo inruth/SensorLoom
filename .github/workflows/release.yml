@@ -1,5 +1,6 @@
 # Pushing a tag v<version> (the version in app/Cargo.toml) builds the release bundle on Ubuntu
-# 22.04 with app/release.sh and publishes it as a GitHub Release with its .sha256. Then only the
+# 22.04 with app/release.sh and on Windows with app/release.ps1 (which also gets gsplat compiled for
+# NVIDIA GPUs), and publishes both as a GitHub Release with their .sha256. Then only the
 # newest KEEP_RELEASES app releases (vX.Y.Z) are kept; older ones are deleted, their git tags stay.
 # Other releases (sample-*, used by scripts/get-sample.sh) are never touched.
 #   git tag -a v0.10.0 -m "Sensorloom Studio 0.10.0" && git push origin v0.10.0
@@ -7,7 +8,8 @@ name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*"]             # vX.Y.Z-rcN is published as a pre-release: nobody is updated to it
+    branches: [windows-cpu]   # builds everything, publishes nothing
 
 env:
   KEEP_RELEASES: 3
@@ -35,6 +37,7 @@ jobs:
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
       - name: Tag matches app/Cargo.toml
+        if: github.ref_type == 'tag'
         run: |
           v="$(sed -n '/^\[workspace.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' app/Cargo.toml | head -1)"
           [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but app/Cargo.toml says $v"; exit 1; }
@@ -51,34 +54,97 @@ jobs:
             app/dist/*.tar.gz
             app/dist/*.tar.gz.sha256
 
+  windows:
+    runs-on: windows-2022   # Visual Studio 2022: the newest one CUDA 13.0 compiles with
+    timeout-minutes: 120
+    env:
+      CUDA: 13.0.2          # the CUDA version of the torch wheels in setup.ps1 (cu130)
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: CUDA compiler (NVIDIA's installer, only the parts gsplat needs)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+          $exe = "$env:RUNNER_TEMP\cuda.exe"
+          Invoke-WebRequest -UseBasicParsing -OutFile $exe "https://developer.download.nvidia.com/compute/cuda/$env:CUDA/network_installers/cuda_$($env:CUDA)_windows_network.exe"
+          if ((Get-AuthenticodeSignature $exe).Status -ne 'Valid') { throw 'the CUDA installer is not signed' }
+          $p = Start-Process $exe -Wait -PassThru -ArgumentList '-s', 'nvcc_13.0', 'cudart_13.0', 'crt_13.0', 'nvvm_13.0', 'thrust_13.0', 'cuda_profiler_api_13.0'
+          if ($p.ExitCode -ne 0) { throw "CUDA installer: exit $($p.ExitCode)" }
+          $dir = 'C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.0'
+          "CUDA_PATH=$dir" >> $env:GITHUB_ENV
+          "CUDA_HOME=$dir" >> $env:GITHUB_ENV
+          "$dir\bin" >> $env:GITHUB_PATH
+
+      - name: gsplat wheel
+        shell: powershell
+        env:
+          TORCH_CUDA_ARCH_LIST: "7.5;8.0;8.6;8.9;9.0;12.0+PTX"   # GTX 16xx / RTX 20xx to RTX 50xx
+        run: |
+          $ErrorActionPreference = 'Stop'
+          nvcc --version
+          powershell -ExecutionPolicy Bypass -c "irm https://astral.sh/uv/install.ps1 | iex"
+          $env:PATH = "$env:USERPROFILE\.local\bin;$env:PATH"
+          uv venv --python 3.12 "$env:RUNNER_TEMP\v"
+          $py = "$env:RUNNER_TEMP\v\Scripts\python.exe"
+          uv pip install --python $py torch==2.14.1 --index-url https://download.pytorch.org/whl/cu130
+          uv pip install --python $py pip setuptools wheel ninja numpy
+          & $py -m pip wheel --no-deps --no-build-isolation --no-binary gsplat -w wheels gsplat==1.5.3
+          if ($LASTEXITCODE -ne 0) { throw 'gsplat did not compile' }
+          uv pip install --python $py (Get-ChildItem wheels\gsplat-*win_amd64.whl).FullName
+          & $py -c "import torch, gsplat.csrc"
+          if ($LASTEXITCODE -ne 0) { throw 'the gsplat wheel does not load' }
+
+      - name: Build, test, package
+        shell: powershell
+        run: app\release.ps1 -Wheels wheels
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-windows
+          path: |
+            app/dist/*.zip
+            app/dist/*.zip.sha256
+
   publish:
-    needs: build
+    needs: [build, windows]
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: release
+          pattern: release*
+          merge-multiple: true
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           f="$(ls *.tar.gz)"
+          w="$(ls *.zip)"
+          pre=(); case "$GITHUB_REF_NAME" in *-*) pre=(--prerelease) ;; esac
           cat > notes.md <<EOF
-          Download \`$f\`, then:
+          **Linux** (x86_64, glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+, Fedora 36+): download \`$f\`, then:
 
           \`\`\`bash
           tar xzf $f && cd ${f%.tar.gz}
-          ./setup.sh          # Python environments (NVIDIA GPU, CUDA 13 toolkit, uv)
+          ./setup.sh          # Python environments (uv; NVIDIA GPU with the CUDA 13 toolkit, or --cpu)
           bin/loom-studio      # the app; its Setup tab shows anything still missing
           \`\`\`
 
-          Linux x86_64, glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+). Check the
-          download with \`sha256sum -c $f.sha256\`.
+          **Windows** 10 / 11 (x86_64), in PowerShell; an NVIDIA GPU is used if there is one:
+
+          \`\`\`powershell
+          & ([scriptblock]::Create((irm https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_REF_NAME/scripts/install.ps1))) -Version $GITHUB_REF_NAME
+          \`\`\`
+
+          or unpack \`$w\` and run \`powershell -ExecutionPolicy Bypass -File setup.ps1\` in it.
+
+          Every download has a \`.sha256\` with its checksum.
           EOF
-          gh release create "$GITHUB_REF_NAME" "$f" "$f.sha256" \
-            --repo "$GITHUB_REPOSITORY" --title "Sensorloom Studio ${GITHUB_REF_NAME#v}" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" "$f" "$f.sha256" "$w" "$w.sha256" \
+            --repo "$GITHUB_REPOSITORY" --title "Sensorloom Studio ${GITHUB_REF_NAME#v}" --notes-file notes.md "${pre[@]}"
 
       - name: Remove old releases
         env:

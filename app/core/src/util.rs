@@ -2,6 +2,8 @@
 use indexmap::IndexMap;
 use std::path::{Component, Path, PathBuf};
 
+pub use crate::sys::{hostname, pid_alive};
+
 /// `${VAR}` from `env` (missing = empty), then `~` -> home.
 pub fn expand(s: &str, env: &IndexMap<String, String>) -> String {
     let re = regex::Regex::new(r"\$\{(\w+)\}").unwrap();
@@ -11,9 +13,7 @@ pub fn expand(s: &str, env: &IndexMap<String, String>) -> String {
 
 pub fn expand_user(s: &str) -> String {
     if s == "~" || s.starts_with("~/") {
-        if let Some(h) = std::env::var_os("HOME") {
-            return format!("{}{}", h.to_string_lossy(), &s[1..]);
-        }
+        return format!("{}{}", crate::sys::home().to_string_lossy(), &s[1..]);
     }
     s.to_string()
 }
@@ -74,7 +74,7 @@ pub fn resolve(p: impl AsRef<Path>) -> PathBuf {
                 out.push(n);
                 if existing {
                     match std::fs::canonicalize(&out) {
-                        Ok(c) => out = c,
+                        Ok(c) => out = crate::sys::plain(c),
                         Err(_) => existing = false,
                     }
                 }
@@ -100,17 +100,6 @@ pub fn write_json(path: &Path, v: &serde_json::Value) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
-pub fn hostname() -> String {
-    let mut buf = [0u8; 256];
-    // SAFETY: buf is valid for its length; gethostname NUL-terminates on success.
-    let r = unsafe { libc::gethostname(buf.as_mut_ptr() as *mut libc::c_char, buf.len()) };
-    if r != 0 {
-        return String::new();
-    }
-    let n = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-    String::from_utf8_lossy(&buf[..n]).into_owned()
-}
-
 /// First GPU name from nvidia-smi ("" if none).
 pub fn gpu_name() -> String {
     GpuInfo::parse(&gpu_query()).name
@@ -124,7 +113,7 @@ pub fn gpu_query() -> String {
     }
     static Q: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     Q.get_or_init(|| {
-        std::process::Command::new("nvidia-smi")
+        crate::sys::quiet("nvidia-smi")
             .args(["--query-gpu=name,memory.total,compute_cap", "--format=csv,noheader,nounits"])
             .output()
             .ok()
@@ -158,16 +147,6 @@ impl GpuInfo {
         }
         GpuInfo { name: line.to_string(), vram_mib: None, arch: None }
     }
-}
-
-/// Is `pid` a live process on this machine?
-pub fn pid_alive(pid: i64) -> bool {
-    if pid <= 0 {
-        return false;
-    }
-    // SAFETY: signal 0 only checks existence/permission.
-    let r = unsafe { libc::kill(pid as libc::pid_t, 0) };
-    r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
 /// Strip ANSI escape sequences (colours, cursor moves) as the runner does before matching.

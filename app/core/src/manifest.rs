@@ -62,6 +62,10 @@ pub struct Module {
     pub select: String,
     pub description: String,
     pub requires: Vec<String>,
+    /// "cuda" or "cpu": only usable on such a platform (platform modules: what they provide)
+    pub device: Option<String>,
+    /// only usable on this system ("linux")
+    pub os: Option<String>,
     pub dir: PathBuf,
     pub env: IndexMap<String, String>,
     pub entries: IndexMap<String, Entry>,
@@ -78,6 +82,18 @@ pub struct Module {
 }
 
 impl Module {
+    /// Why this module cannot run on a platform for `device` on this system, if so.
+    pub fn unusable(&self, device: &str) -> Option<String> {
+        if let Some(os) = self.os.as_deref().filter(|os| *os != std::env::consts::OS) {
+            return Some(format!("{} only runs on {os}", self.name));
+        }
+        match self.device.as_deref() {
+            Some("cuda") if device != "cuda" => Some(format!("{} needs an NVIDIA GPU", self.name)),
+            Some(d) if d != device => Some(format!("{} is for the {d} platform", self.name)),
+            _ => None,
+        }
+    }
+
     fn parse(path: &Path) -> Result<Module> {
         let t = load_toml(path)?;
         let dir = path.parent().unwrap().to_path_buf();
@@ -150,7 +166,11 @@ impl Module {
                 },
             );
         }
-        let env = tbl(&t, "env").map(|e| e.iter().map(|(k, v)| (k.clone(), value_str(v))).collect()).unwrap_or_default();
+        // [env_windows] / [env_linux] stands in for [env] on that system
+        let env = tbl(&t, &format!("env_{}", std::env::consts::OS))
+            .or_else(|| tbl(&t, "env"))
+            .map(|e| e.iter().map(|(k, v)| (k.clone(), value_str(v))).collect())
+            .unwrap_or_default();
         let overrides =
             tbl(&t, "overrides").map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_table().cloned().unwrap_or_default())).collect()).unwrap_or_default();
         Ok(Module {
@@ -159,6 +179,8 @@ impl Module {
             select: s(m, "select").unwrap_or_else(|| "one".into()),
             description: s(m, "description").unwrap_or_default(),
             requires: m.get("requires").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default(),
+            device: s(m, "device"),
+            os: s(m, "os"),
             gpu_match: tbl(&t, "gpu").and_then(|g| s(g, "match")),
             gpu_vram: tbl(&t, "gpu").and_then(|g| g.get("vram_mib")).and_then(Value::as_integer).map(|v| v as u64),
             runtimes: tbl(&t, "runtimes").cloned().unwrap_or_default(),

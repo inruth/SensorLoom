@@ -7,7 +7,6 @@ use indexmap::IndexMap;
 use loom_core::manifest::Pipeline;
 use loom_core::params::Source;
 use loom_core::plan::{plan_with_gpu, Plan, Request};
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
@@ -72,7 +71,7 @@ impl NewRun {
         self.load_setups(sh);
         self.pipe_idx = current.and_then(|c| self.pipelines.iter().position(|p| *p == c)).or_else(|| self.setups.first().map(|s| s.pipe)).unwrap_or(0);
         if self.profile.is_empty() || self.profile == "auto" {
-            self.profile = default_profile(sh);
+            self.profile = default_profile(sh, "cuda");
             self.profile_from_gpu = true;
         }
         self.load_pipeline(sh, false);
@@ -223,7 +222,7 @@ impl NewRun {
         }
         self.profile_from_gpu = self.profile == "auto";
         if self.profile == "auto" {
-            self.profile = default_profile(sh);
+            self.profile = default_profile(sh, &self.device(sh));
         }
         for (k, v) in req.select {
             if k != "platform" && k != "profiles" {
@@ -278,6 +277,41 @@ impl NewRun {
         }
     }
 
+    /// "cuda" or "cpu", as the chosen platform says.
+    fn device(&self, sh: &Shared) -> String {
+        sh.mods.get(&self.platform, Some("platform")).ok().and_then(|m| m.device.clone()).unwrap_or_else(|| "cuda".into())
+    }
+
+    /// Replace `auto` by this machine's platform and profile, once the GPU query has answered.
+    fn hardware(&mut self, sh: &Shared) {
+        if self.platform == "auto" && sh.gpu_known() {
+            if let Ok(m) = loom_core::context::pick_platform(&sh.mods, "auto", &|| sh.gpu_line()) {
+                self.platform = short(&m.id).to_string();
+                self.fit_device(sh);
+            }
+        }
+        if self.profile_from_gpu && self.platform != "auto" {
+            self.profile = default_profile(sh, &self.device(sh));
+        }
+    }
+
+    /// Modules that cannot run on the chosen platform give way to the first of their kind that can.
+    fn fit_device(&mut self, sh: &Shared) {
+        let device = self.device(sh);
+        for (slot, choice) in self.slots.iter_mut() {
+            if sh.mods.get(choice, Some(slot)).is_ok_and(|m| m.unusable(&device).is_some()) {
+                if let Some(m) = sh.mods.in_category(slot).find(|m| m.unusable(&device).is_none()) {
+                    *choice = short(&m.id).to_string();
+                    for n in self.pipeline.iter().flat_map(|p| &p.nodes).filter(|n| n.slot.as_ref() == Some(slot)) {
+                        if let Some(ov) = self.sets.get_mut(&n.id) {
+                            ov.retain(|k, _| m.params.contains_key(k));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fn replan(&mut self, sh: &Shared) {
         self.seen_gpu = sh.gpu_line();
         self.plan = self.request().map(|req| {
@@ -292,9 +326,9 @@ impl NewRun {
 
     /// Returns the run directory when a run was started.
     pub fn ui(&mut self, root_ui: &mut egui::Ui, sh: &mut Shared) -> Option<PathBuf> {
-        if self.profile_from_gpu && self.seen_gpu != sh.gpu_line() {
-            // the GPU was detected after the form opened: switch to its profile unless one was picked
-            self.profile = default_profile(sh);
+        if (self.platform == "auto" && sh.gpu_known()) || (self.profile_from_gpu && self.seen_gpu != sh.gpu_line()) {
+            // the GPU was detected after the form opened: switch to what fits it unless something was picked
+            self.hardware(sh);
             self.dirty = true;
         }
         if self.dirty || (self.profile == "auto" && self.seen_gpu != sh.gpu_line()) {
@@ -569,25 +603,38 @@ impl NewRun {
         egui::Grid::new("hw").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
             ui.label("Platform");
             ui.horizontal(|ui| {
+                let no_gpu = sh.gpu_known() && sh.gpu_line().is_empty();
+                let mut switched = false;
                 for m in sh.mods.in_category("platform") {
-                    if ui.radio_value(&mut self.platform, short(&m.id).to_string(), &m.name).on_hover_text(&m.description).changed() {
-                        changed = true;
+                    let usable = !(no_gpu && m.device.as_deref() == Some("cuda"));
+                    let r = ui.add_enabled(usable, egui::RadioButton::new(self.platform == short(&m.id), &m.name));
+                    let r = r.on_hover_text(&m.description).on_disabled_hover_text("no NVIDIA GPU found (nvidia-smi)");
+                    if r.clicked() && self.platform != short(&m.id) {
+                        self.platform = short(&m.id).to_string();
+                        switched = true;
                     }
+                }
+                if switched {
+                    self.profile_from_gpu = true;
+                    self.hardware(sh);
+                    self.fit_device(sh);
+                    changed = true;
                 }
             });
             ui.end_row();
-            ui.label("GPU profile");
+            ui.label("Profile");
             ui.horizontal(|ui| {
                 let mut ps: Vec<_> = sh.mods.in_category("profiles").collect();
                 ps.sort_by_key(|m| (m.gpu_vram.unwrap_or(u64::MAX), m.id.clone()));
-                for m in ps {
+                let device = self.device(sh);
+                for m in ps.into_iter().filter(|m| m.unusable(&device).is_none()) {
                     if ui.radio_value(&mut self.profile, short(&m.id).to_string(), &m.name).on_hover_text(&m.description).changed() {
                         self.profile_from_gpu = false;
                         changed = true;
                     }
                 }
                 let line = sh.gpu_line();
-                if !line.is_empty() {
+                if !line.is_empty() && device == "cuda" {
                     match loom_core::context::pick_profile(&sh.mods, "auto", &|| line.clone()) {
                         Ok((m, how)) => ui.label(RichText::new(format!("this GPU: {} ({how})", m.name)).weak()),
                         Err(_) => ui.label(RichText::new("no profile fits this GPU; pick one").color(ORANGE)),
@@ -602,6 +649,7 @@ impl NewRun {
             ui.heading("Modules");
             egui::Grid::new("slots").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
                 let mut switched: Vec<(String, String)> = Vec::new();
+                let device = self.device(sh);
                 for (slot, choice) in self.slots.iter_mut() {
                     if slot == "fusion" {
                         continue;
@@ -609,7 +657,11 @@ impl NewRun {
                     ui.label(slot.as_str());
                     ui.horizontal(|ui| {
                         for m in sh.mods.in_category(slot) {
-                            if ui.radio_value(choice, short(&m.id).to_string(), &m.name).on_hover_text(&m.description).changed() {
+                            let why = m.unusable(&device);
+                            let r = ui.add_enabled(why.is_none(), egui::RadioButton::new(choice.as_str() == short(&m.id), &m.name));
+                            let r = r.on_hover_text(&m.description).on_disabled_hover_text(why.unwrap_or_default());
+                            if r.clicked() && choice.as_str() != short(&m.id) {
+                                *choice = short(&m.id).to_string();
                                 changed = true;
                                 switched.push((slot.clone(), m.id.clone()));
                             }
@@ -835,9 +887,9 @@ impl NewRun {
 
 /// The profile `auto` gives this GPU (by name or VRAM); before the GPU is known, or without one,
 /// the smallest profile.
-fn default_profile(sh: &Shared) -> String {
+fn default_profile(sh: &Shared, device: &str) -> String {
     let line = sh.gpu_line();
-    if let Ok((m, _)) = loom_core::context::pick_profile(&sh.mods, "auto", &|| line.clone()) {
+    if let Ok((m, _)) = loom_core::context::pick_profile_on(&sh.mods, device, "auto", &|| line.clone()) {
         return short(&m.id).to_string();
     }
     let mut ps: Vec<_> = sh.mods.in_category("profiles").collect();
@@ -895,7 +947,7 @@ fn walk_toml(d: &Path) -> Vec<std::path::PathBuf> {
 
 /// Start `loom-cli` with `req` as a detached process (own session) logging to `<run>/runner.log`.
 pub fn spawn_runner(root: &Path, req: &Request, dir: &Path) -> Result<Child, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("loom-cli");
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name(loom_core::sys::exe("loom-cli"));
     if !exe.exists() {
         return Err(format!("{} not found (build the whole workspace: cargo build --release)", exe.display()));
     }
@@ -905,14 +957,7 @@ pub fn spawn_runner(root: &Path, req: &Request, dir: &Path) -> Result<Child, Str
     let mut cmd = Command::new(&exe);
     cmd.args(req.to_args()).current_dir(root).stdin(Stdio::null()).stdout(log).stderr(log2);
     // detached: own session, so closing the app (or its terminal) never stops the run
-    // SAFETY: setsid is async-signal-safe.
-    unsafe {
-        cmd.pre_exec(|| {
-            libc::setsid();
-            Ok(())
-        });
-    }
-    cmd.spawn().map_err(|e| format!("start {}: {e}", exe.display()))
+    loom_core::sys::spawn_detached(&mut cmd).map_err(|e| format!("start {}: {e}", exe.display()))
 }
 
 impl NewRun {

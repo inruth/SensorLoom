@@ -9,6 +9,8 @@
 //!
 //! Runs are executed by `loom-cli` started as a detached process, so closing this window never
 //! stops a run; this app only reads run.json / status.json and signals the runner to stop.
+#![cfg_attr(windows, windows_subsystem = "windows")] // no console window next to the app
+
 mod modules_view;
 mod new_run;
 mod pick;
@@ -117,6 +119,10 @@ pub struct Shared {
 }
 
 impl Shared {
+    /// nvidia-smi has answered (or is not there)
+    pub fn gpu_known(&self) -> bool {
+        self.gpu.lock().unwrap().is_some()
+    }
     pub fn gpu_line(&self) -> String {
         self.gpu.lock().unwrap().clone().unwrap_or_default()
     }
@@ -269,7 +275,14 @@ impl eframe::App for Studio {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let gpu = sh.gpu.lock().unwrap().clone().map(|l| util::GpuInfo::parse(&l).name);
                     let root = sh.root.display().to_string();
-                    ui.label(egui::RichText::new(format!("GPU: {}", gpu.as_deref().unwrap_or("detecting…"))).weak()).on_hover_ui(move |ui| {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "GPU: {}",
+                            gpu.as_deref().map_or("detecting…", |g| if g.is_empty() { "none (runs on the CPU)" } else { g })
+                        ))
+                        .weak(),
+                    )
+                    .on_hover_ui(move |ui| {
                         // read on hover only: the runner updates the learned headroom
                         let m = loom_core::machine::Machine::load();
                         let (bram, bvram) = m.budget();

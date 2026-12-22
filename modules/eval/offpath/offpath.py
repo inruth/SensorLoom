@@ -35,10 +35,9 @@ sys.path.insert(0, os.path.join(E['LOOM_ROOT'], 'lib'))
 from colmap_io import read_model, read_ply_points, pinhole, world_to_cam
 from plyfile import PlyData
 from scipy.spatial import cKDTree
-from gsplat import rasterization
+from loom_raster import DEVICE as dev, rasterization
 
 P = lambda k: E[f'LOOM_P_{k.upper()}']
-dev = 'cuda'
 TEST, OUT = E['LOOM_IN_TEST'], E['LOOM_OUT']
 RW, GM, NPREV = int(P('width')), float(P('ghost_margin')), int(P('previews'))
 CLEAR, MINCOV = float(P('min_clearance')), float(P('min_coverage'))

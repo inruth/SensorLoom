@@ -76,7 +76,7 @@ def save_ply(path, sp):
     PlyData([PlyElement.describe(el, 'vertex')]).write(path)
 
 
-def load_ply(path, device='cuda'):
+def load_ply(path, device):
     """Inverse of save_ply -> dict of tensors and the SH degree."""
     from plyfile import PlyData
 

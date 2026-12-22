@@ -16,7 +16,7 @@ order = 5
 capture = { type = "quest_capture", help = "the capture's .zip, or the unpacked folder with hmd_poses.csv" }
 
 [select]
-platform = "cuda13"
+platform = "auto"
 profiles = "auto"
 trainers = "gsplat"
 

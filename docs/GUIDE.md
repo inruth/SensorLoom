@@ -26,7 +26,7 @@ sensorloom/
 ├── rigs/sensors/              sensor models the New custom rig wizard offers (yours: local/sensors)
 ├── modules/
 │   ├── fusion/rig/            any rig from a rig file: odometry, LiDAR map, posed views, calibration check
-│   ├── platform/cuda13/       CUDA 13 toolkit + the venvs built for it          (pick one)
+│   ├── platform/              cuda13 (NVIDIA GPU) or cpu, picked automatically  (pick one)
 │   ├── profiles/              GPU profiles by memory, picked automatically      (pick one)
 │   │                          8 GB (rtx4060), 12 GB (vram12), 16 GB (vram16), 24 GB+ (rtx4090)
 │   ├── ingest/video/          any video -> frames (sharpest-of-N pick)          (pick one)
@@ -63,7 +63,7 @@ must work on any input of its declared type.
 
 | Category | Select | What choosing does |
 |---|---|---|
-| `platform` | one | exports `CUDA_HOME`/`PATH`/`LD_LIBRARY_PATH`, and provides the cu130 venvs (`gs`, `grut`) |
+| `platform` | one | `cuda13`: exports `CUDA_HOME`/`PATH`/`LD_LIBRARY_PATH`, and provides the cu130 venvs (`gs`, `grut`). `cpu`: no GPU, trains with gsplat. `auto` takes `cuda13` when `nvidia-smi` finds a GPU |
 | `profiles` | one | overrides GPU-sensitive params of other modules (resolution, image device, densify). `auto` picks by GPU name, else by memory; only the selected profile file is read |
 | `trainers` | one | fills every `slot = "trainers"` node (train **and** render) |
 | `fusion` | one | fills `slot = "fusion"` nodes |

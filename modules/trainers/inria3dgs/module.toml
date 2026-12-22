@@ -3,6 +3,8 @@ id          = "trainers.inria3dgs"
 name        = "Inria 3DGS"
 category    = "trainers"
 select      = "one"
+os          = "linux"
+device      = "cuda"            # no CPU version: not offered on the cpu platform
 description = "graphdeco-inria/gaussian-splatting (vendor/gaussian-splatting, CUDA 13 patched rasterizer). Pinhole cameras only."
 requires    = ["platform", "profiles"]
 

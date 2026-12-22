@@ -1,6 +1,6 @@
 //! The selected platform + profile: merged environment and Python runtimes.
 use crate::manifest::{load_toml, value_str, Module, Modules};
-use crate::util::{expand, gpu_query, GpuInfo};
+use crate::util::{expand, gpu_query, shlex_quote, GpuInfo};
 use crate::{bail_cfg, Result};
 use indexmap::IndexMap;
 use std::path::Path;
@@ -11,6 +11,36 @@ pub struct Runtime {
     pub python: String,
     pub activate: Option<String>,
     pub source: Vec<String>,
+}
+
+impl Runtime {
+    /// Files the shell sources before a program of this runtime (a ROS install, a venv's activate).
+    fn sourced(&self) -> impl Iterator<Item = &String> {
+        self.source.iter().chain(&self.activate)
+    }
+
+    /// The shell command line that runs `program args`; also what a plan shows.
+    pub fn shell_line(&self, program: &str, args: &[String]) -> String {
+        let mut line: String = self.sourced().map(|x| format!("source {}; ", shlex_quote(x))).collect();
+        line += "exec";
+        for a in std::iter::once(program).chain(args.iter().map(String::as_str)) {
+            line += " ";
+            line += &shlex_quote(a);
+        }
+        line
+    }
+
+    /// `program args` in this runtime: through bash where files are sourced first, else directly.
+    pub fn command(&self, program: &str, args: &[String]) -> std::process::Command {
+        if self.sourced().next().is_some() {
+            let mut c = crate::sys::quiet("bash");
+            c.arg("-c").arg(self.shell_line(program, args));
+            return c;
+        }
+        let mut c = crate::sys::quiet(program);
+        c.args(args);
+        c
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -59,28 +89,74 @@ pub fn pick_profile<'a>(mods: &'a Modules, want: &str, gpu: &dyn Fn() -> String)
     }
 }
 
+/// Pick the platform: by name, or `auto` = the GPU's if nvidia-smi finds one, else the CPU's.
+pub fn pick_platform<'a>(mods: &'a Modules, want: &str, gpu: &dyn Fn() -> String) -> Result<&'a Module> {
+    if want != "auto" {
+        return mods.get(want, Some("platform"));
+    }
+    // [defaults] platform in config/local.toml: this machine's choice, e.g. the CPU although it has a GPU
+    let local = std::fs::read_to_string(mods.root.join("config/local.toml")).ok().and_then(|t| t.parse::<toml::Table>().ok());
+    if let Some(p) = local.as_ref().and_then(|t| t.get("defaults")?.get("platform")?.as_str()) {
+        if p != "auto" {
+            return mods.get(p, Some("platform"));
+        }
+    }
+    let device = if gpu().trim().is_empty() { "cpu" } else { "cuda" };
+    match mods.in_category("platform").find(|m| m.device.as_deref() == Some(device)) {
+        Some(m) => Ok(m),
+        None => bail_cfg!("no platform module for device {device}"),
+    }
+}
+
+/// `pick_profile` on a platform: on the CPU `auto` is the profile made for it.
+pub fn pick_profile_on<'a>(mods: &'a Modules, device: &str, want: &str, gpu: &dyn Fn() -> String) -> Result<(&'a Module, &'static str)> {
+    if want == "auto" && device == "cpu" {
+        return match mods.in_category("profiles").find(|m| m.device.as_deref() == Some("cpu")) {
+            Some(m) => Ok((m, "no GPU used")),
+            None => bail_cfg!("no profile for the CPU; pass --profile"),
+        };
+    }
+    let (m, how) = pick_profile(mods, want, gpu)?;
+    if (device == "cpu") != (m.device.as_deref() == Some("cpu")) {
+        bail_cfg!("profile {} does not fit the {device} platform; use --profile auto", m.id);
+    }
+    Ok((m, how))
+}
+
 impl Context {
+    /// "cuda" or "cpu"
+    pub fn device(&self) -> &str {
+        self.platform.device.as_deref().unwrap_or("cuda")
+    }
+
     pub fn new(mods: &Modules, platform: &str, profile: &str) -> Result<Context> {
         Self::with_gpu(mods, platform, profile, &gpu_query)
     }
 
     pub fn with_gpu(mods: &Modules, platform: &str, profile: &str, gpu: &dyn Fn() -> String) -> Result<Context> {
         let root = &mods.root;
-        let platform = mods.get(platform, Some("platform"))?.clone();
         // the GPU is asked once, and only if needed: for `auto`, or for TORCH_CUDA_ARCH_LIST below
         let cache: std::cell::OnceCell<String> = std::cell::OnceCell::new();
         let line = || cache.get_or_init(gpu).clone();
+        let platform = pick_platform(mods, platform, &line)?.clone();
+        if let Some(why) = platform.os.as_ref().and_then(|_| platform.unusable(platform.device.as_deref().unwrap_or("cuda"))) {
+            bail_cfg!("{why}");
+        }
+        let device = platform.device.clone().unwrap_or_else(|| "cuda".into());
         let auto = profile == "auto";
-        let (profile, how) = pick_profile(mods, profile, &line)?;
+        let (profile, how) = pick_profile_on(mods, &device, profile, &line)?;
         let profile = profile.clone();
         let auto_note = auto.then(|| {
+            if device == "cpu" {
+                return format!("no GPU -> {}, {}", platform.id, profile.id);
+            }
             let g = GpuInfo::parse(&line());
             let mib = g.vram_mib.map(|v| format!(" ({v} MiB)")).unwrap_or_default();
             format!("GPU \"{}\"{mib} -> {} ({how})", g.name, profile.id)
         });
         let local_path = root.join("config/local.toml");
         let local = if local_path.exists() { load_toml(&local_path)? } else { Table::new() };
-        let mut env: IndexMap<String, String> = std::env::vars().collect();
+        let mut env: IndexMap<String, String> = crate::sys::env();
         let local_env: IndexMap<String, String> =
             local.get("env").and_then(Value::as_table).map(|t| t.iter().map(|(k, v)| (k.clone(), value_str(v))).collect()).unwrap_or_default();
         for table in [&platform.env, &profile.env, &local_env] {
@@ -89,7 +165,7 @@ impl Context {
                 env.insert(k.clone(), x);
             }
         }
-        if !env.contains_key("TORCH_CUDA_ARCH_LIST") {
+        if device == "cuda" && !env.contains_key("TORCH_CUDA_ARCH_LIST") {
             // CUDA extensions are built for the GPU in this machine
             if let Some(arch) = GpuInfo::parse(&line()).arch {
                 env.insert("TORCH_CUDA_ARCH_LIST".into(), arch);
@@ -109,7 +185,7 @@ impl Context {
         let mut runtimes = IndexMap::new();
         for (k, t) in merged {
             let get = |key: &str| t.get(key).and_then(Value::as_str).map(|s| expand(s, &env));
-            let Some(python) = get("python") else { bail_cfg!("runtime {k:?} has no python") };
+            let Some(python) = get("python").map(|p| crate::sys::venv_python(&p)) else { bail_cfg!("runtime {k:?} has no python") };
             let source = t.get("source").and_then(Value::as_array).map(|a| a.iter().map(|v| expand(&value_str(v), &env)).collect()).unwrap_or_default();
             runtimes.insert(k, Runtime { python, activate: get("activate"), source });
         }

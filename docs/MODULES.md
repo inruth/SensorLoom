@@ -7,8 +7,8 @@ to know what is inside a module.
 
 ```
 modules/
-├── platform/   cuda13                      select: one     toolchain + Python runtimes built for it
-├── profiles/   rtx4060 vram12 vram16 rtx4090  one         GPU profile (8/12/16/24 GB); only the chosen one is loaded
+├── platform/   cuda13  cpu                 select: one     toolchain + Python runtimes built for it
+├── profiles/   rtx4060 vram12 vram16 rtx4090 cpu  one     GPU profile (8/12/16/24 GB) or CPU; only the chosen one is loaded
 ├── ingest/     video  ros2bag  quest       select: one     raw input  -> image_set (quest: colmap_dataset)
 ├── slam/       loop2d                      select: many    ros2bag + LiDAR trajectory -> loop-closed trajectory
 ├── sfm/        colmap                      select: one     image_set  -> colmap_dataset
@@ -50,6 +50,8 @@ category    = "trainers"             # = parent folder
 select      = "one"                  # one: radio button in its category | many: checkboxes
 description = "..."
 requires    = ["platform", "profiles"]   # categories that must have a selection to run this module
+device      = "cuda"                 # optional: only runs on a platform with this device (cuda | cpu)
+os          = "linux"                # optional: only runs on this system (linux | windows)
 
 [env]                                # exported before every entry (platform / profile modules)
 TORCH_CUDA_ARCH_LIST = "8.9"
@@ -120,6 +122,18 @@ python   = "${THREEDGRUT_DIR}/.venv/bin/python"
 activate = "${THREEDGRUT_DIR}/.venv/bin/activate"   # sourced before the entry (3DGUT JIT needs it)
 ```
 
+A platform's `device` says what it runs on. `--platform auto` (the default) takes the `cuda`
+platform when `nvidia-smi` finds a GPU and the `cpu` one otherwise; `[defaults] platform = "cpu"` in
+`config/local.toml` fixes it for a machine. `auto` profiles follow the platform. A module whose
+`device` or `os` does not fit is greyed out in the app and refused by the runner; when a pipeline only
+suggests it (`[select]`), the first module of its category that fits takes its place. Scripts that
+work on both read `LOOM_DEVICE` (`lib/loom_raster.py` has `DEVICE`, and `rasterization` for both).
+
+**Windows.** The same manifests are used: `<venv>/bin/python` is read as `<venv>\Scripts\python.exe`,
+and `[env_windows]` / `[check_windows]` stand in for `[env]` / `[check]` where they differ. Entries
+must be Python (`.sh` scripts, `source` and `activate` are Linux only). To link instead of copy, use
+`loom.link(src, dst)`: `os.symlink` needs special rights there.
+
 Runtimes that do not depend on CUDA (`ros`, `system`) are in `config/runtimes.toml`.
 Machine-specific paths go in `config/local.toml` (git-ignored; copy `config/local.example.toml`),
 which overrides both.
@@ -137,7 +151,7 @@ hint    = "COLMAP 3.12 or newer on PATH; pycolmap comes with ./setup.sh."   # sh
 ```
 
 Imports run in the runtime as an entry would (its `source` / `activate`, `PYTHONPATH` with
-`lib/`); `torch` must also see a CUDA GPU. A module is ready when every tool and import is
+`lib/`); `torch` must also see a CUDA GPU, except on the CPU platform. A module is ready when every tool and import is
 there. `doctor --json` gives `gpu`, `vram_mib`, `arch`, `profile` and `profile_how` (or `profile_error`), `runtimes` (python, error)
 and `modules` (`ok`, `missing`, `hint`); the exit code is 0 only when everything is ready.
 Optional speed-ups (e.g. `fused_ssim`, which Inria falls back from) are not listed.

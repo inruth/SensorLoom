@@ -3,6 +3,7 @@ id          = "profiles.vram16"
 name        = "16 GB"
 category    = "profiles"
 select      = "one"
+device      = "cuda"
 description = "16 GB GPU (RTX 4060 Ti 16 GB, 4080, 5080 class). Images in host RAM, 1600 px training width."
 
 [gpu]
@@ -24,6 +25,6 @@ data_device = "cpu"
 cap_max     = 2000000
 
 [entries.main]
-run     = "../../platform/cuda13/check.sh"
+run     = "../../platform/cuda13/check.py"
 runtime = "system"
 outputs = {}

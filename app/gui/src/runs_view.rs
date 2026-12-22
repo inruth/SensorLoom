@@ -634,7 +634,7 @@ impl RunsView {
                 load = Some(req);
             }
             if ui.button("📂 Open folder").clicked() {
-                let _ = std::process::Command::new("xdg-open").arg(&d.dir).spawn();
+                let _ = loom_core::sys::open(&d.dir);
             }
         });
 

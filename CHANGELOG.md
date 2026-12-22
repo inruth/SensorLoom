@@ -3,6 +3,21 @@
 Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on the
 [Releases](https://github.com/inruth/sensorloom/releases) page.
 
+## 0.11.0-rc1 (pre-release)
+
+For testing on Windows, above all with an NVIDIA GPU, which has not been tried yet.
+
+- **No GPU needed**: on Linux and Windows a splat can now be trained on the processor. gsplat runs with
+  Sensorloom's own CPU rasterizer (`app/raster`), with a CPU profile (smaller pictures, at most about
+  150,000 Gaussians, 7,000 iterations). It is chosen by itself when there is no NVIDIA GPU;
+  `./setup.sh --cpu` or `setup.ps1 -Cpu` chooses it on a machine that has one.
+- **Windows 10 / 11**, with an NVIDIA GPU or without: the app, the runner, a one-line installer
+  (`scripts/install.ps1`), `setup.ps1` and updates from the app. Trains with gsplat; Inria 3DGS, 3DGUT
+  and the ROS steps stay Linux only.
+- New run shows only what this machine can run and picks the platform by itself (`--platform auto`).
+- gsplat: `max_gaussians` limits how many Gaussians a run may grow to.
+- Modules can say which device and system they need (`device`, `os`), see `docs/MODULES.md`.
+
 ## 0.10.0 (2026-12-22)
 
 - **Meta Quest 3 / 3S captures**: new pipeline `quest_to_splat` (From *Meta Quest capture*) takes the

@@ -16,7 +16,7 @@ order = 2
 dataset = { type = "colmap_dataset", help = "a folder with images/ and sparse/0, e.g. data/in/sample-tree" }
 
 [select]                 # defaults; the app / CLI can change every slot
-platform = "cuda13"
+platform = "auto"
 profiles = "auto"
 trainers = "gsplat"
 

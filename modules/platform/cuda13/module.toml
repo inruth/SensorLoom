@@ -3,6 +3,7 @@ id          = "platform.cuda13"
 name        = "CUDA 13"
 category    = "platform"
 select      = "one"
+device      = "cuda"
 description = "CUDA 13.x toolkit and the Python runtimes whose torch / rasterizer wheels were built against cu130."
 
 # Exported before every entry, in this order (later lines may use earlier ones).
@@ -11,11 +12,20 @@ tools   = ["nvidia-smi", "nvcc"]
 imports = { gs = ["torch"] }
 hint    = "NVIDIA driver + CUDA 13 toolkit (CUDA_HOME, default /usr/local/cuda-13.1), then ./setup.sh for the gs venv."
 
+[check_windows]          # instead of [check] on Windows, where the release brings gsplat compiled
+tools   = ["nvidia-smi"]
+imports = { gs = ["torch"] }
+hint    = "NVIDIA driver, then setup.ps1."
+
 [env]
 CUDA_HOME       = "/usr/local/cuda-13.1"
 PATH            = "${CUDA_HOME}/bin:${PATH}"
 LD_LIBRARY_PATH = "${CUDA_HOME}/lib64:${LD_LIBRARY_PATH}"
 THREEDGRUT_DIR  = "${HOME}/src/3dgrut"
+
+[env_windows]            # instead of [env] on Windows; the CUDA installer sets CUDA_PATH
+CUDA_HOME = "${CUDA_PATH}"
+PATH      = "${CUDA_PATH}/bin;${PATH}"
 
 [runtimes.gs]
 # Inria 3DGS: torch 2.x+cu130, vendor/gaussian-splatting submodules built in it, pycolmap, opencv, plyfile, scipy
@@ -27,6 +37,6 @@ python   = "${THREEDGRUT_DIR}/.venv/bin/python"
 activate = "${THREEDGRUT_DIR}/.venv/bin/activate"
 
 [entries.main]          # sanity check: toolkit, driver, torch build of each runtime
-run     = "check.sh"
+run     = "check.py"
 runtime = "system"
 outputs = {}

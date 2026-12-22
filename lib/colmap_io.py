@@ -6,6 +6,7 @@ camera: {id, model, width, height, params}; image: {id, camera_id, name, qvec (w
 
 import os
 import numpy as np
+import loom
 import pycolmap
 
 
@@ -46,7 +47,7 @@ def link_tree(src_root, dst_root, rel_paths):
         dst = os.path.join(dst_root, rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         if not os.path.lexists(dst):
-            os.symlink(os.path.realpath(os.path.join(src_root, rel)), dst)
+            loom.link(os.path.join(src_root, rel), dst)
 
 
 def pinhole(cam):

@@ -17,9 +17,10 @@ BASE_VRAM = 900
 BYTES_PER_GAUSSIAN = 1000  # params 59 floats + grads + 2 Adam moments, + strategy state
 MIN_CAP = 200_000
 
+CPU = F.E.get('LOOM_DEVICE') == 'cpu'
 n, W, H = F.dataset_images(F.E['LOOM_IN_DATASET'])
 init = F.ply_points(F.E.get('LOOM_IN_INIT', '')) or 100_000
-mw, dev, strat = F.param('max_width', int), F.param('data_device'), F.param('strategy')
+mw, dev, strat = F.param('max_width', int), 'cpu' if CPU else F.param('data_device'), F.param('strategy')
 cap, until = F.param('cap_max', int), F.param('densify_until_iter', int)
 bram, bvram = F.budget()
 attempt, reason = F.attempt()
@@ -28,7 +29,9 @@ attempt, reason = F.attempt()
 def estimate(mw, dev, cap):
     w, h = F.capped(W, H, mw)
     img = n * w * h * 4 / F.MiB
-    gauss = cap if strat == 'mcmc' else init * 3
+    gauss = cap if strat == 'mcmc' else F.param('max_gaussians', int) or init * 3
+    if CPU:  # model and optimizer are in RAM too
+        return BASE_RAM + img + gauss * BYTES_PER_GAUSSIAN / F.MiB, 0, w
     vram = BASE_VRAM + gauss * BYTES_PER_GAUSSIAN / F.MiB + w * h * 64 / F.MiB + (img if dev == 'cuda' else 0)
     return BASE_RAM + (img if dev == 'cpu' else 0), vram, w
 

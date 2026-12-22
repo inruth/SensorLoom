@@ -1,0 +1,5 @@
+# The same line endings on every system: shell scripts and checksums break with CRLF.
+* text=auto eol=lf
+*.cmd text eol=crlf
+# Third-party code stays as it came.
+vendor/** -text

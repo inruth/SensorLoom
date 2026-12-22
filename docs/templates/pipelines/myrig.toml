@@ -15,7 +15,7 @@ order = 4
 bag = { type = "ros2bag", help = "one recording of the rig" }
 
 [select]
-platform = "cuda13"
+platform = "auto"
 profiles = "auto"
 trainers = "inria3dgs"
 fusion   = "myrig"

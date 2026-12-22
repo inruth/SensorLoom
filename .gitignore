@@ -16,3 +16,7 @@ app/dist/
 local/
 bin/loom-studio
 bin/loom-cli
+bin/*.exe
+bin/*.dll
+bin/*.so
+wheels/

@@ -63,7 +63,7 @@ if os.path.exists(os.path.join(SRC, 'sparse/0/points3D.ply')):
     turn_ply(os.path.join(SRC, 'sparse/0/points3D.ply'), os.path.join(DS, 'sparse/0/points3D.ply'))
 for d in os.listdir(SRC):  # images, masks, depths
     if d not in ('sparse', 'world.json'):
-        os.symlink(os.path.realpath(os.path.join(SRC, d)), os.path.join(DS, d))
+        loom.link(os.path.join(SRC, d), os.path.join(DS, d))
 json.dump({'up': [0, -1, 0]}, open(os.path.join(DS, 'world.json'), 'w'))
 json.dump({'R': R.tolist(), 't': t.tolist(), 'how': how}, open(os.path.join(OUT, 'transform.json'), 'w'), indent=1)
 turned = float(np.degrees(Rotation.from_matrix(R).magnitude()))

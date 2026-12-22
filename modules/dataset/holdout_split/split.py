@@ -6,6 +6,7 @@ import shutil
 import sys
 
 sys.path.insert(0, os.path.join(os.environ['LOOM_ROOT'], 'lib'))
+import loom
 from colmap_io import read_model, write_text_model, link_tree
 
 E = os.environ
@@ -38,6 +39,6 @@ for side, keep in (('train', lambda g: g not in test_groups), ('test', lambda g:
         link_tree(os.path.join(SRC, 'masks'), os.path.join(d, 'masks'), [n + '.png' for n in names])
     ply = os.path.join(SRC, 'sparse/0/points3D.ply')
     if os.path.exists(ply):
-        os.symlink(os.path.abspath(ply), os.path.join(d, 'sparse/0/points3D.ply'))
+        loom.link(ply, os.path.join(d, 'sparse/0/points3D.ply'))
     print(f'{side}: {len(sel)} images')
 print(f'{len(groups)} capture moments, {len(test_groups)} held out (every {every})')

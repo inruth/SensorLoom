@@ -12,7 +12,6 @@ path = "src/main.rs"
 loom-core.workspace = true
 anyhow.workspace = true
 indexmap.workspace = true
-libc.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }

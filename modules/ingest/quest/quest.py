@@ -16,6 +16,7 @@ import csv
 import io
 import json
 import os
+import posixpath
 import zipfile
 
 import cv2
@@ -60,14 +61,14 @@ class Capture:
         if self.zip:
             names = [n for n in self.zip.namelist() if not n.endswith('/')]
         else:
-            names = [os.path.relpath(os.path.join(r, f), path) for r, _, fs in os.walk(path) for f in fs]
+            names = [os.path.relpath(os.path.join(r, f), path).replace(os.sep, '/') for r, _, fs in os.walk(path) for f in fs]
         found = [n for n in names if os.path.basename(n) == 'hmd_poses.csv']
         if not found:
             raise SystemExit(f'{path}: not a Quest capture (no hmd_poses.csv inside)')
         if len(found) > 1:
             raise SystemExit(f'{path}: holds {len(found)} captures, give one: {", ".join(os.path.dirname(n) for n in found)}')
         self.root = os.path.dirname(found[0])
-        self.names = {os.path.relpath(n, self.root) if self.root else n for n in names}
+        self.names = {posixpath.relpath(n, self.root) if self.root else n for n in names}
 
         h = self.table('hmd_poses.csv')
         t, first = np.unique(h['unix_time'], return_index=True)
@@ -100,7 +101,7 @@ class Capture:
 
     def read(self, name):
         if self.zip:
-            return self.zip.read(os.path.join(self.root, name))
+            return self.zip.read(posixpath.join(self.root, name))
         with open(os.path.join(self.path, self.root, name), 'rb') as f:
             return f.read()
 

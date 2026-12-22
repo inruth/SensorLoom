@@ -2,6 +2,7 @@
 id          = "ingest.ros2bag"
 name        = "ROS 2 bag"
 category    = "ingest"
+os          = "linux"           # reads bags with a ROS 2 install; fusion.rig reads them without one
 select      = "one"
 description = "Any rosbag2 (mcap / sqlite3): inventory of sensors, frames from one camera topic, IMU to CSV. No rig-specific logic."
 

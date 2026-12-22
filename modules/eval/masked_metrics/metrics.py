@@ -3,7 +3,7 @@ first, so held-out exposure differences are not scored), SSIM map averaged over 
 masked area black in both images. GT is resized to the render size if they differ.
 Per-view rows -> per_view.json; summary (+ per first sub-folder, e.g. per rig view) -> summary.json.
 Images are read and resized on worker threads while the GPU scores the previous ones; all the maths
-runs on the GPU.
+runs on the GPU, if there is one.
 """
 
 import hashlib
@@ -20,10 +20,11 @@ E = os.environ
 REN, TEST, OUT = E['LOOM_IN_RENDERS'], E['LOOM_IN_TEST'], E['LOOM_OUT']
 MAX_W = int(E['LOOM_P_MAX_WIDTH'])
 lp = None
+dev = 'cuda' if torch.cuda.is_available() else 'cpu'
 if E['LOOM_P_LPIPS'] == '1':
     from torchmetrics.image.lpip import LearnedPerceptualImagePatchSimilarity
 
-    lp = LearnedPerceptualImagePatchSimilarity(net_type='vgg', normalize=True).cuda().net.eval()
+    lp = LearnedPerceptualImagePatchSimilarity(net_type='vgg', normalize=True).to(dev).net.eval()
 
 img_root = os.path.join(TEST, 'images')
 files = []
@@ -36,7 +37,7 @@ def test_set_id():
     h = hashlib.sha256()
     for rel in sorted(files):
         for p in (os.path.join(img_root, rel), os.path.join(TEST, 'masks', rel + '.png')):
-            h.update(rel.encode())
+            h.update(rel.replace(os.sep, '/').encode())
             if os.path.exists(p):
                 with open(p, 'rb') as f:
                     h.update(hashlib.sha256(f.read()).digest())
@@ -59,7 +60,7 @@ def load(rel):
 
 
 def gpu(a):
-    return torch.from_numpy(a).cuda(non_blocking=True)
+    return torch.from_numpy(a).to(dev, non_blocking=True)
 
 
 @torch.no_grad()
@@ -74,7 +75,7 @@ def score(rel, pr, gt, m):
     # mask) first, so an exposure / white-balance difference of the held-out photo is not scored.
     # Normal equations (4 x 4) solved by minimum-norm least squares, as lstsq on the pixels would.
     X = torch.cat([P, torch.ones_like(P[:, :1])], 1)
-    A = torch.from_numpy(np.linalg.lstsq((X.T @ X).cpu().numpy(), (X.T @ G).cpu().numpy(), rcond=None)[0]).cuda()
+    A = torch.from_numpy(np.linalg.lstsq((X.T @ X).cpu().numpy(), (X.T @ G).cpu().numpy(), rcond=None)[0]).to(dev)
     psnr_cc = -10 * torch.log10(((X @ A).clamp(0, 1) - G).pow(2).mean().clamp_min(1e-10))
     _, smap = ssim_fn(pr[None], gt[None], data_range=1.0, return_full_image=True)
     row = {'image': rel, 'psnr': float(psnr), 'psnr_cc': float(psnr_cc), 'ssim': float(smap[0].mean(0)[m].mean()), 'valid_frac': float(m.float().mean())}

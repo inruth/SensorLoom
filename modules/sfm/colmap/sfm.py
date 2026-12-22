@@ -25,11 +25,12 @@ OUT = E['LOOM_OUT']
 WORK, DS = os.path.join(OUT, 'work'), os.path.join(OUT, 'dataset')
 DB = os.path.join(WORK, 'database.db')
 gpu = P('use_gpu')
+COLMAP = shutil.which('colmap') or sys.exit('colmap not found')  # colmap.bat on Windows
 
 
 def colmap(*args):
     print('$ colmap', ' '.join(args), flush=True)
-    subprocess.run(['colmap', *args], check=True)
+    subprocess.run([COLMAP, *args], check=True)
 
 
 for d in (WORK, DS):
@@ -126,7 +127,7 @@ if has_masks:
         for f in files:
             rel = os.path.relpath(os.path.join(root, f), IMG)
             os.makedirs(os.path.dirname(os.path.join(tmp_in, rel)), exist_ok=True)
-            os.symlink(os.path.join(MSK, rel + '.png'), os.path.join(tmp_in, rel))
+            loom.link(os.path.join(MSK, rel + '.png'), os.path.join(tmp_in, rel))
     colmap('image_undistorter', '--image_path', tmp_in, '--input_path', best, '--output_path', tmp_out, '--output_type', 'COLMAP')
     for root, _, files in os.walk(os.path.join(tmp_out, 'images')):
         for f in files:

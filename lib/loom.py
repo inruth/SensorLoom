@@ -8,9 +8,29 @@
 They only print `@loom ...` lines on stdout, so any language can do the same.
 """
 
+import os
+import shutil
+import sys
 import time
 
 _last = 0.0
+
+
+def link(src, dst):
+    """Make `dst` stand for the file or folder `src` without copying it: a symbolic link; on
+    Windows, where those need special rights, a junction (folder) or hard link (file)."""
+    src = os.path.realpath(src)
+    if sys.platform != 'win32':
+        os.symlink(src, dst)
+    elif os.path.isdir(src):
+        import _winapi
+
+        _winapi.CreateJunction(src, os.path.abspath(dst))
+    else:
+        try:
+            os.link(src, dst)
+        except OSError:  # another drive
+            shutil.copy2(src, dst)
 
 
 def stage(label):

@@ -2,6 +2,8 @@
 # CUDA-built runtimes (gs, grut) are declared by the platform module (modules/platform/*).
 # Override any path in config/local.toml.
 
+# `<venv>/bin/python` means `<venv>/Scripts/python.exe` on Windows.
+
 [runtimes.system]
 python = "python3"
 

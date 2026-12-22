@@ -261,3 +261,41 @@ fn sensor_models() {
     assert_eq!((still.len(), errors.len()), (3, 1));
     std::fs::remove_dir_all(&d).unwrap();
 }
+
+#[test]
+fn platform_follows_the_machine() {
+    use loom_core::context::pick_platform;
+    let mods = Modules::load(&root()).unwrap();
+    if !root().join("config/local.toml").exists() {
+        let pick = |line: &str| pick_platform(&mods, "auto", &|| line.to_string()).unwrap().id.clone();
+        assert_eq!(pick("NVIDIA GeForce RTX 3060, 12288, 8.6"), "platform.cuda13");
+        assert_eq!(pick(""), "platform.cpu");
+    }
+    let ctx = loom_core::Context::with_gpu(&mods, "cpu", "auto", &String::new).unwrap();
+    assert_eq!((ctx.device(), ctx.profile.id.as_str()), ("cpu", "profiles.cpu"));
+    assert_eq!(ctx.env.get("LOOM_DEVICE").map(String::as_str), Some("cpu"));
+    assert!(loom_core::Context::with_gpu(&mods, "cpu", "rtx4090", &String::new).is_err());
+    // what needs a GPU says so
+    let grut = mods.get("trainers.3dgut", None).unwrap();
+    assert!(grut.unusable("cpu").is_some());
+    assert_eq!(grut.unusable("cuda").is_none(), cfg!(target_os = "linux"));
+    assert!(mods.get("trainers.gsplat", None).unwrap().unusable("cpu").is_none());
+}
+
+#[test]
+fn defaults_in_local_toml_choose_the_platform() {
+    let t = std::env::temp_dir().join(format!("loom_core_test_defaults_{}", std::process::id()));
+    for m in ["platform/cuda13", "platform/cpu"] {
+        std::fs::create_dir_all(t.join("modules").join(m)).unwrap();
+        for f in ["module.toml", "check.py"] {
+            std::fs::copy(root().join("modules").join(m).join(f), t.join("modules").join(m).join(f)).unwrap();
+        }
+    }
+    std::fs::create_dir_all(t.join("config")).unwrap();
+    std::fs::write(t.join("config/local.toml"), "[defaults]\nplatform = \"cpu\"\n").unwrap();
+    let mods = Modules::load(&t).unwrap();
+    let gpu = || "NVIDIA GeForce RTX 3060, 12288, 8.6".to_string();
+    assert_eq!(loom_core::context::pick_platform(&mods, "auto", &gpu).unwrap().id, "platform.cpu");
+    assert_eq!(loom_core::context::pick_platform(&mods, "cuda13", &gpu).unwrap().id, "platform.cuda13");
+    std::fs::remove_dir_all(&t).unwrap();
+}

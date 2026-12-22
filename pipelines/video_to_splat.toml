@@ -15,7 +15,7 @@ order = 1
 video = { type = "video", help = "a video file, e.g. data/in/clip.mp4" }
 
 [select]                 # defaults; the app / CLI can change every slot
-platform = "cuda13"
+platform = "auto"
 profiles = "auto"
 trainers = "inria3dgs"
 

@@ -15,7 +15,7 @@ use loom_core::sensors::{self, slug, SensorModel, Spec, LENSES};
 use serde_json::Value as J;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 
 const GENERIC: &str = "Generic";
@@ -131,7 +131,7 @@ fn list_rigs(root: &Path) -> Vec<String> {
 }
 
 fn loom_cli() -> PathBuf {
-    std::env::current_exe().map(|e| e.with_file_name("loom-cli")).unwrap_or_else(|_| PathBuf::from("loom-cli"))
+    std::env::current_exe().map(|e| e.with_file_name(loom_core::sys::exe("loom-cli"))).unwrap_or_else(|_| PathBuf::from("loom-cli"))
 }
 
 /// Run `fusion.rig:scan` on a recording (in a thread) and read its scan.json.
@@ -140,7 +140,7 @@ fn start_scan(ctx: &egui::Context, root: &Path, bag: &Path) -> Receiver<Result<S
     let out = root.join("data/out/.rig-scan").join(chrono::Local::now().format("%Y%m%d_%H%M%S").to_string());
     let (root, bag, ctx) = (root.to_path_buf(), bag.to_path_buf(), ctx.clone());
     std::thread::spawn(move || {
-        let r = Command::new(loom_cli())
+        let r = loom_core::sys::quiet(loom_cli())
             .args(["run", "fusion.rig:scan", "--in"])
             .arg(format!("bag={}", bag.display()))
             .arg("--out")
@@ -1082,7 +1082,7 @@ impl RigsView {
             ui.add(egui::Image::new(tex).fit_to_exact_size(egui::vec2(w, w * size.y / size.x)));
             ui.horizontal(|ui| {
                 if ui.button("📂 Open picture").clicked() {
-                    let _ = std::process::Command::new("xdg-open").arg(p).spawn();
+                    let _ = loom_core::sys::open(p);
                 }
                 if let Some(rig) = &self.saved {
                     if ui.button(RichText::new("Use this rig in New run").strong()).clicked() {

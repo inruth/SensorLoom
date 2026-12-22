@@ -26,9 +26,8 @@ pub fn start(sh: &Shared) {
         s.running = true;
     }
     let mods = sh.mods.clone();
-    let platform = mods.map.keys().find(|k| k.starts_with("platform.")).cloned().unwrap_or_else(|| "cuda13".into());
     std::thread::spawn(move || {
-        let r = loom_core::doctor::check(&mods, &platform, "auto");
+        let r = loom_core::doctor::check(&mods, "auto", "auto");
         let mut s = d.lock().unwrap();
         s.running = false;
         match r {
@@ -72,11 +71,16 @@ pub fn ui(ui: &mut egui::Ui, sh: &mut Shared) {
             ui.label("What each step needs on this machine. A step that is not ready can still be picked, but its run will fail.");
             ui.horizontal(|ui| {
                 ui.label("First time? In a terminal, in the repo:");
-                ui.code("./setup.sh");
+                let (setup, more) = if cfg!(windows) {
+                    ("powershell -ExecutionPolicy Bypass -File setup.ps1", "(add -Rig for sensor rigs)")
+                } else {
+                    ("./setup.sh", "(then ./setup.sh --3dgut and --ros for those parts)")
+                };
+                ui.code(setup);
                 if ui.small_button("copy").clicked() {
-                    ui.ctx().copy_text("./setup.sh".into());
+                    ui.ctx().copy_text(setup.into());
                 }
-                ui.label(RichText::new("(then ./setup.sh --3dgut and --ros for those parts)").color(GRAY));
+                ui.label(RichText::new(more).color(GRAY));
             });
             ui.add_space(6.0);
             if let Some(e) = error {
@@ -94,7 +98,12 @@ pub fn ui(ui: &mut egui::Ui, sh: &mut Shared) {
                 (Some(p), _) => {
                     let mib = r.vram_mib.map(|v| format!(" ({:.0} GB, compute {})", v as f64 / 1024.0, r.arch.as_deref().unwrap_or("?"))).unwrap_or_default();
                     ui.label(
-                        RichText::new(format!("✔ {}{mib}  ->  {p} ({})", r.gpu.as_deref().unwrap_or("?"), r.profile_how.as_deref().unwrap_or(""))).color(GREEN),
+                        RichText::new(format!(
+                            "✔ {}{mib}  ->  {p} ({})",
+                            r.gpu.as_deref().filter(|g| !g.is_empty()).unwrap_or("CPU"),
+                            r.profile_how.as_deref().unwrap_or("")
+                        ))
+                        .color(GREEN),
                     )
                 }
                 (_, Some(e)) => {

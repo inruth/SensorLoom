@@ -1,11 +1,12 @@
 # Sensorloom Studio (app/)
 
-Linux desktop app for the module tree, in Rust. Three crates:
+Desktop app for the module tree (Linux and Windows), in Rust. Four crates:
 
 | Crate | What it is |
 |---|---|
 | `core/` (`loom-core`) | The module contract (`docs/MODULES.md`) as a library: reads `module.toml`, pipelines and presets, resolves platform + profile, merges params (default < profile < pipeline < preset < set), plans a run, executes entries in their own process groups, writes `status.json` / `run.json`, reads runs back. No GUI code. |
 | `cli/` (`loom-cli`) | The runner's command line (`list`, `show`, `run`, `pipeline`, `status`, `doctor`, `help`); `bin/loom` runs it. |
+| `raster/` (`loom-raster`) | Draws Gaussians and their gradients on the CPU, and SSIM: a plain C library that `lib/loom_raster.py` loads when there is no GPU. |
 | `gui/` (`loom-studio`) | egui desktop app: **New run**, **Runs**, **Modules**. |
 
 ## Get it
@@ -19,6 +20,8 @@ tar xzf sensorloom-0.10.0-linux-x86_64.tar.gz && cd sensorloom-0.10.0-linux-x86_
 ./setup.sh             # Python environments
 bin/loom-studio         # finds the modules next to it; no LOOM_ROOT needed
 ```
+
+On Windows: `sensorloom-<version>-windows-x86_64.zip`, `setup.ps1`, `bin\loom-studio.exe`.
 
 **From source:**
 
@@ -46,7 +49,8 @@ git tag -a v0.10.0 -m "Sensorloom Studio 0.10.0" && git push origin v0.10.0
 
 `.github/workflows/release.yml` checks the tag matches `Cargo.toml`, runs `app/release.sh` in an
 Ubuntu 22.04 container (build, tests, package) and publishes a GitHub Release with
-`sensorloom-<version>-linux-x86_64.tar.gz` and its `.sha256`. The bundle is `git archive` of the
+`sensorloom-<version>-linux-x86_64.tar.gz` and its `.sha256`. A Windows job compiles gsplat for NVIDIA
+GPUs and adds `sensorloom-<version>-windows-x86_64.zip` with `app/release.ps1`. The bundle is `git archive` of the
 tag (git-ignored files such as `local/` and `config/local.toml` are never in it) plus the stripped
 binaries in `bin/`, `VERSION` (commit, build date, glibc, rustc) and `RELEASE.txt`.
 
@@ -54,6 +58,10 @@ binaries in `bin/`, `VERSION` (commit, build date, glibc, rustc) and `RELEASE.tx
 `--allow-dirty` makes a trial build (marked `-dirty`, never tagged). A local build needs this
 machine's glibc or newer, so publish the CI one. `.github/workflows/ci.yml` builds and tests every
 push and pull request the same way, and checks that `bin/loom` and `loom-cli` plan identical runs.
+
+Everything that differs between Linux and Windows is in `core/src/sys.rs`. To check the Windows code on
+Linux: `rustup target add x86_64-pc-windows-msvc`, then
+`cargo check --workspace --tests --target x86_64-pc-windows-msvc`.
 
 ## How it works
 
