@@ -77,23 +77,21 @@ jobs:
           "$dir\bin" >> $env:GITHUB_PATH
 
       - name: gsplat wheel
-        shell: powershell
+        shell: bash
         env:
           TORCH_CUDA_ARCH_LIST: "7.5;8.0;8.6;8.9;9.0;12.0+PTX"   # GTX 16xx / RTX 20xx to RTX 50xx
         run: |
-          $ErrorActionPreference = 'Stop'
           nvcc --version
           powershell -ExecutionPolicy Bypass -c "irm https://astral.sh/uv/install.ps1 | iex"
-          $env:PATH = "$env:USERPROFILE\.local\bin;$env:PATH"
-          uv venv --python 3.12 "$env:RUNNER_TEMP\v"
-          $py = "$env:RUNNER_TEMP\v\Scripts\python.exe"
+          export PATH="$HOME/.local/bin:$PATH"
+          uv venv --python 3.12 v
+          py=v/Scripts/python.exe
           uv pip install --python $py torch==2.14.1 --index-url https://download.pytorch.org/whl/cu130
           uv pip install --python $py pip setuptools wheel ninja numpy
-          & $py -m pip wheel --no-deps --no-build-isolation --no-binary gsplat -w wheels gsplat==1.5.3
-          if ($LASTEXITCODE -ne 0) { throw 'gsplat did not compile' }
-          uv pip install --python $py (Get-ChildItem wheels\gsplat-*win_amd64.whl).FullName
-          & $py -c "import torch, gsplat.csrc"
-          if ($LASTEXITCODE -ne 0) { throw 'the gsplat wheel does not load' }
+          export PATH="$PWD/v/Scripts:$PATH"   # ninja
+          .github/annotate.sh $py -m pip wheel -v --no-deps --no-build-isolation --no-binary gsplat -w wheels gsplat==1.5.3
+          uv pip install --python $py wheels/gsplat-*win_amd64.whl
+          .github/annotate.sh $py -c "import torch, gsplat.csrc"
 
       - name: Build, test, package
         shell: powershell
