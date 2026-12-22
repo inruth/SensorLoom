@@ -74,7 +74,10 @@ if ($Cpu) {
       Step 'Compiling gsplat (needs Visual Studio Build Tools with C++ and the CUDA 13 toolkit; some minutes)'
       if (-not $env:CUDA_PATH) { Fail 'CUDA toolkit not found (CUDA_PATH). Install CUDA 13 from NVIDIA, use a Sensorloom release (it brings gsplat compiled), or run setup.ps1 -Cpu.' }
       $env:TORCH_CUDA_ARCH_LIST = ($gpu -split ',')[-1].Trim()
-      Run uv pip install --python $py --reinstall-package gsplat --no-binary gsplat --no-build-isolation "gsplat==$Gsplat"
+      $tmp = Join-Path ([IO.Path]::GetTempPath()) ('gsplat-' + [Guid]::NewGuid().ToString('N'))
+      Run $py (Join-Path $Root 'scripts\gsplat_source.py') $tmp
+      Run uv pip install --python $py --reinstall-package gsplat --no-build-isolation (Join-Path $tmp "gsplat-$Gsplat")
+      Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
     }
   }
 }

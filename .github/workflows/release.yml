@@ -89,7 +89,8 @@ jobs:
           uv pip install --python $py torch==2.14.1 --index-url https://download.pytorch.org/whl/cu130
           uv pip install --python $py pip setuptools wheel ninja numpy
           export PATH="$PWD/v/Scripts:$PATH"   # ninja
-          .github/annotate.sh $py -m pip wheel -v --no-deps --no-build-isolation --no-binary gsplat -w wheels gsplat==1.5.3
+          $py scripts/gsplat_source.py gsplat-src
+          .github/annotate.sh $py -m pip wheel -v --no-deps --no-build-isolation -w wheels ./gsplat-src/gsplat-1.5.3
           uv pip install --python $py wheels/gsplat-*win_amd64.whl
           .github/annotate.sh $py -c "import torch, gsplat.csrc"
 
