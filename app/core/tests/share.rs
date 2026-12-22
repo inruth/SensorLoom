@@ -13,19 +13,22 @@ fn write(p: PathBuf, t: &str) {
 fn tree(name: &str) -> PathBuf {
     let r = std::env::temp_dir().join(format!("loom_share_{name}_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&r);
-    let real = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+    let real = loom_core::util::resolve(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
     for d in ["modules/platform/cuda13", "modules/profiles/rtx4060"] {
         write(r.join(d).join("module.toml"), &std::fs::read_to_string(real.join(d).join("module.toml")).unwrap());
     }
     write(r.join("config/runtimes.toml"), "[runtimes.system]\npython = \"python3\"\n");
     write(r.join("lib/x.py"), "");
     let module = |id: &str, cat: &str| {
-        format!("[module]\nid = \"{id}\"\nname = \"x\"\ncategory = \"{cat}\"\n[entries.main]\nrun = \"run.sh\"\nruntime = \"system\"\ninputs = {{ a = \"file\" }}\noutputs = {{ b = {{ type = \"file\", path = \"b\" }} }}\n[params.p]\ntype = \"int\"\ndefault = 1\n")
+        format!("[module]\nid = \"{id}\"\nname = \"x\"\ncategory = \"{cat}\"\n[entries.main]\nrun = \"run.py\"\nruntime = \"system\"\ninputs = {{ a = \"file\" }}\noutputs = {{ b = {{ type = \"file\", path = \"b\" }} }}\n[params.p]\ntype = \"int\"\ndefault = 1\n")
     };
     for (id, cat) in [("dataset.one", "dataset"), ("trainers.t", "trainers"), ("optimize.o", "optimize")] {
         let d = r.join("modules").join(id.replace('.', "/"));
         write(d.join("module.toml"), &module(id, cat));
-        write(d.join("run.sh"), "cat \"$LOOM_IN_A\" > \"$LOOM_OUT/b\"; echo \"$LOOM_NODE $LOOM_P_P\" >> \"$LOOM_OUT/b\"\n");
+        write(
+            d.join("run.py"),
+            "import os\nE = os.environ\nt = open(E['LOOM_IN_A']).read()\nopen(E['LOOM_OUT'] + '/b', 'w').write(t + E['LOOM_NODE'] + ' ' + E['LOOM_P_P'] + '\\n')\n",
+        );
     }
     write(
         r.join("pipelines/p.toml"),
@@ -36,7 +39,7 @@ fn tree(name: &str) -> PathBuf {
          [[node]]\nid = \"clean\"\nmodule = \"optimize.o\"\ninputs = { a = \"train.b\" }\n",
     );
     write(r.join("in.txt"), "input\n");
-    r.canonicalize().unwrap()
+    loom_core::util::resolve(r)
 }
 
 fn plan(r: &Path, name: &str, f: impl Fn(&mut Request)) -> Result<Plan, String> {

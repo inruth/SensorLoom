@@ -4,8 +4,12 @@ use loom_core::Modules;
 use std::path::PathBuf;
 
 fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
+    loom_core::util::resolve(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."))
 }
+
+/// Trainers that run on this system: Inria 3DGS and 3DGUT are Linux only.
+const INRIA: &str = if cfg!(windows) { "gsplat" } else { "inria3dgs" };
+const GRUT: &str = if cfg!(windows) { "gsplat" } else { "3dgut" };
 
 /// A placeholder video file (input kinds are checked at plan time).
 fn video() -> String {
@@ -36,7 +40,7 @@ fn all_manifests_load() {
 #[test]
 fn auto_profile_and_precedence() {
     let mods = Modules::load(&root()).unwrap();
-    let p = plan_with_gpu(&mods, &req("video_to_splat.toml", &[("trainers", "inria3dgs")], &["train.iterations=7000"], &[]), &|| {
+    let p = plan_with_gpu(&mods, &req("video_to_splat.toml", &[("trainers", INRIA)], &["train.iterations=7000"], &[]), &|| {
         "NVIDIA GeForce RTX 4060 Laptop GPU".into()
     })
     .unwrap();
@@ -45,18 +49,18 @@ fn auto_profile_and_precedence() {
     assert_eq!(train.env["LOOM_P_ITERATIONS"], "7000"); // --set
     assert_eq!(train.env["LOOM_P_DATA_DEVICE"], "cpu"); // rtx4060 override
     assert_eq!(train.env["LOOM_P_MAX_WIDTH"], "960");
-    assert!(train.env["PYTHONPATH"].ends_with("lib") || train.env["PYTHONPATH"].contains("/lib:"));
+    assert_eq!(std::env::split_paths(&train.env["PYTHONPATH"]).next().unwrap(), root().join("lib"));
 }
 
 #[test]
 fn optional_nodes_rewire_inputs() {
     let mods = Modules::load(&root()).unwrap();
     let gpu = || "RTX 4090".to_string();
-    let off = plan_with_gpu(&mods, &req("video_to_splat.toml", &[("trainers", "3dgut")], &[], &[]), &gpu).unwrap();
-    let on = plan_with_gpu(&mods, &req("video_to_splat.toml", &[("trainers", "3dgut")], &[], &["split"]), &gpu).unwrap();
-    let ds = |p: &loom_core::plan::Plan| p.nodes.iter().find(|n| n.id == "train").unwrap().job.as_ref().unwrap().inputs["dataset"].clone();
+    let off = plan_with_gpu(&mods, &req("video_to_splat.toml", &[("trainers", GRUT)], &[], &[]), &gpu).unwrap();
+    let on = plan_with_gpu(&mods, &req("video_to_splat.toml", &[("trainers", GRUT)], &[], &["split"]), &gpu).unwrap();
+    let ds = |p: &loom_core::plan::Plan| p.nodes.iter().find(|n| n.id == "train").unwrap().job.as_ref().unwrap().inputs["dataset"].replace('\\', "/");
     assert!(ds(&off).ends_with("upright/dataset"));
-    let own = Request { disable: vec!["upright".into()], ..req("video_to_splat.toml", &[("trainers", "3dgut")], &[], &[]) };
+    let own = Request { disable: vec!["upright".into()], ..req("video_to_splat.toml", &[("trainers", GRUT)], &[], &[]) };
     assert!(ds(&plan_with_gpu(&mods, &own, &gpu).unwrap()).ends_with("sfm/dataset"));
     assert!(ds(&on).ends_with("split/train"));
 }
@@ -84,9 +88,9 @@ fn rig_runs_are_scored_unless_switched_off() {
 fn config_errors() {
     let mods = Modules::load(&root()).unwrap();
     let gpu = || "RTX 4060".to_string();
-    let e = plan_with_gpu(&mods, &req("video_to_splat.toml", &[("trainers", "inria3dgs")], &["train.nope=1"], &[]), &gpu).unwrap_err();
+    let e = plan_with_gpu(&mods, &req("video_to_splat.toml", &[("trainers", INRIA)], &["train.nope=1"], &[]), &gpu).unwrap_err();
     assert!(e.0.contains("unknown param 'nope'"), "{}", e.0);
-    let e = plan_with_gpu(&mods, &req("video_to_splat.toml", &[("trainers", "inria3dgs")], &["sfm.matcher=bogus"], &[]), &gpu).unwrap_err();
+    let e = plan_with_gpu(&mods, &req("video_to_splat.toml", &[("trainers", INRIA)], &["sfm.matcher=bogus"], &[]), &gpu).unwrap_err();
     assert!(e.0.contains("not in"), "{}", e.0);
 }
 
@@ -153,9 +157,11 @@ fn doctor_reports_missing_pieces() {
         let d = t.join("modules").join(m);
         std::fs::create_dir_all(&d).unwrap();
         let mut s = std::fs::read_to_string(r.join("modules").join(m).join("module.toml")).unwrap();
-        if let Some(i) = s.find("[check]") {
-            let j = s[i..].find("\n\n").map(|j| i + j + 2).unwrap();
-            s.replace_range(i..j, "");
+        for table in ["[check]", "[check_windows]"] {
+            if let Some(i) = s.find(table) {
+                let j = s[i..].find("\n\n").map(|j| i + j + 2).unwrap();
+                s.replace_range(i..j, "");
+            }
         }
         std::fs::write(d.join("module.toml"), s).unwrap();
     }
@@ -170,7 +176,7 @@ category = "eval"
 select = "many"
 
 [check]
-tools   = ["sh", "loom-no-such-tool"]
+tools   = ["git", "loom-no-such-tool"]
 imports = { system = ["json", "loom_no_such_module"], gs = ["json"] }
 hint    = "install it"
 

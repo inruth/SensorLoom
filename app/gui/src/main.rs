@@ -29,7 +29,7 @@ fn main() -> eframe::Result {
     // loom-studio [--compare RUN_DIR...]: open Runs > Compare with these runs ticked
     let args: Vec<String> = std::env::args().skip(1).collect();
     let compare: Vec<PathBuf> = match args.first().map(String::as_str) {
-        Some("--compare") => args[1..].iter().map(|a| std::fs::canonicalize(a).unwrap_or_else(|_| PathBuf::from(a))).collect(),
+        Some("--compare") => args[1..].iter().map(|a| util::resolve(a)).collect(),
         Some(a) => {
             eprintln!("usage: loom-studio [--compare RUN_DIR...]   (unknown argument {a})");
             std::process::exit(2);
