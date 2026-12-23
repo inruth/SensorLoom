@@ -8,12 +8,24 @@ New-Item -ItemType Directory -Force $t | Out-Null
 $dir = Join-Path $t 'sensorloom'
 $log = Join-Path $t 'log.txt'
 function Check($ok, $what) { if ($ok) { Write-Host "ok   $what" } else { if (Test-Path $log) { Get-Content $log -Tail 15 }; throw "FAILED: $what" } }
+# its exit code; a program that hangs (a message box nobody sees) is an error, not a wait
+function Finish($p, $seconds) {
+  $null = $p.Handle   # else ExitCode stays empty
+  if (-not $p.WaitForExit($seconds * 1000)) {
+    if (Test-Path $log) { Get-Content $log -Tail 20 | Write-Host }
+    & taskkill /T /F /PID $p.Id | Out-Null
+    throw "FAILED: $($p.ProcessName) did not end within $seconds s"
+  }
+  $p.ExitCode
+}
 function Install($to, $more) {
-  # -Wait also waits for what the program starts
-  (Start-Process $exe -Wait -PassThru -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$to`"", "/LOG=`"$log`"") + $more)).ExitCode
+  Finish (Start-Process $exe -PassThru -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$to`"", "/LOG=`"$log`"") + $more)) 900
 }
 function Uninstall($more) {
-  (Start-Process (Join-Path $dir 'unins000.exe') -Wait -PassThru -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"") + $more)).ExitCode
+  $rc = Finish (Start-Process (Join-Path $dir 'unins000.exe') -PassThru -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$log`"") + $more)) 300
+  # it works from a copy of itself (_iu*.tmp) that can end a little later
+  for ($i = 0; $i -lt 300 -and (Get-Process -Name '_iu*', '_unins*' -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+  $rc
 }
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SensorloomStudio_is1'
 $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'Sensorloom Studio.lnk'

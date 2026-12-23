@@ -199,6 +199,7 @@ jobs:
           .github/annotate.sh powershell -NoProfile -ExecutionPolicy Bypass -File .github/test-bundle.ps1
 
       - name: The .exe installer and its uninstaller
+        timeout-minutes: 25
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: bash
         run: .github/annotate.sh powershell -NoProfile -ExecutionPolicy Bypass -File .github/test-installer.ps1

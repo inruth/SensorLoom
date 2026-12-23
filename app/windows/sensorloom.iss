@@ -101,7 +101,8 @@ var
   P: String;
 begin
   Result := True;
-  if Page = wpSelectDir then begin
+  { silent: PrepareToInstall says it, in the log }
+  if (Page = wpSelectDir) and not WizardSilent then begin
     P := DirProblem(WizardDirValue);
     if P <> '' then begin
       MsgBox(P, mbError, MB_OK);
