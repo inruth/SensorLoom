@@ -81,4 +81,4 @@ def test_poses_points_and_clouds_turn_together(tmp_path):
         assert a['name'] == b['name']
         (Ra, ta), (Rb, tb) = world_to_cam(a), world_to_cam(b)
         np.testing.assert_allclose(xyz[:50] @ Ra.T + ta, cloud[:50] @ Rb.T + tb, atol=1e-3)
-    assert (out / 'dataset/images').is_symlink()
+    assert (out / 'dataset/images').samefile(src / 'images')  # linked, not copied

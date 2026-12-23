@@ -43,8 +43,8 @@ def test_moments_stay_together(tmp_path):
     assert len(s['train']) == 14 and not set(s['train']) & set(s['test'])
     for side in ('train', 'test'):  # images and masks linked, not copied
         for n in s[side]:
-            assert os.path.islink(tmp_path / 'out' / side / 'images' / n)
-            assert os.path.islink(tmp_path / 'out' / side / 'masks' / (n + '.png'))
+            assert os.path.samefile(tmp_path / 'out' / side / 'images' / n, tmp_path / 'ds/images' / n)
+            assert os.path.samefile(tmp_path / 'out' / side / 'masks' / (n + '.png'), tmp_path / 'ds/masks' / (n + '.png'))
 
 
 def test_test_regex_drops_other_views(tmp_path):

@@ -1,5 +1,6 @@
 """lib/loom.py: the @loom lines entry scripts print for the runner."""
 
+import shutil
 import loom
 
 
@@ -22,3 +23,15 @@ def test_progress_throttle(capsys):
     for i in range(100):
         loom.progress(i, 100)
     assert len(capsys.readouterr().out.splitlines()) == 1
+
+
+def test_link_and_removing_links_keeps_the_original(tmp_path):
+    src, out = tmp_path / 'src', tmp_path / 'out'
+    src.mkdir()
+    out.mkdir()
+    (src / 'a.jpg').write_text('x')
+    loom.link(str(src), str(out / 'images'))
+    loom.link(str(src / 'a.jpg'), str(out / 'a.jpg'))
+    assert (out / 'images/a.jpg').samefile(src / 'a.jpg') and (out / 'a.jpg').samefile(src / 'a.jpg')
+    shutil.rmtree(out)  # what a rerun of a step does
+    assert not out.exists() and (src / 'a.jpg').read_text() == 'x'
