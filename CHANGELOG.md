@@ -3,9 +3,9 @@
 Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on the
 [Releases](https://github.com/inruth/sensorloom/releases) page.
 
-## 0.11.0-rc1 (pre-release)
+## 0.11.0 (2026-12-23)
 
-For testing on Windows, above all with an NVIDIA GPU, which has not been tried yet.
+First version for Windows, tried with an NVIDIA GPU (8 GB) and without one.
 
 - **No GPU needed**: on Linux and Windows a splat can now be trained on the processor. gsplat runs with
   Sensorloom's own CPU rasterizer (`app/raster`), with a CPU profile (smaller pictures, at most about

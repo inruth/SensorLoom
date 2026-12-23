@@ -1369,7 +1369,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "loom-cli"
-version = "0.11.0-rc1"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "indexmap",
@@ -1379,7 +1379,7 @@ dependencies = [
 
 [[package]]
 name = "loom-core"
-version = "0.11.0-rc1"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -1395,11 +1395,11 @@ dependencies = [
 
 [[package]]
 name = "loom-raster"
-version = "0.11.0-rc1"
+version = "0.11.0"
 
 [[package]]
 name = "loom-studio"
-version = "0.11.0-rc1"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "chrono",

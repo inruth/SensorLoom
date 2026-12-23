@@ -132,8 +132,10 @@ if ($SelfContained -or -not (Get-Command colmap -ErrorAction SilentlyContinue)) 
     if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
     Step "COLMAP $Colmap ($kind) -> $dir"
     $zip = Join-Path $Tools 'colmap.zip'
+    Write-Host "Downloading $(if ($Cpu) { '128' } else { '415' }) MB (nothing is shown until it is done)..."
     Invoke-WebRequest -UseBasicParsing -OutFile $zip "https://github.com/colmap/colmap/releases/download/$Colmap/colmap-x64-windows-$kind.zip"
     if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $ColmapSha[$kind]) { Remove-Item $zip; Fail 'the COLMAP download is damaged (checksum); run setup.ps1 again' }
+    Write-Host 'Unpacking (can take a few minutes)...'
     Expand-Archive -Force $zip $dir
     WriteText $which "$Colmap $kind`n"
     Remove-Item $zip
