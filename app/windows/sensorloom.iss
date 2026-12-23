@@ -21,6 +21,11 @@ DisableDirPage=no
 UsePreviousAppDir=yes
 DirExistsWarning=no
 PrivilegesRequired=lowest
+; Inno Setup 6.7 and later block folder links made without administrator rights, also in every program
+; Setup starts: uv (its Python) and runs both use such links. The guard is for elevated installers.
+#if Ver >= 0x06070000
+RedirectionGuard=no
+#endif
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
