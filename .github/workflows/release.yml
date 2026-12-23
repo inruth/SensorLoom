@@ -9,7 +9,7 @@ name: Release
 on:
   push:
     tags: ["v*"]             # vX.Y.Z-rcN is published as a pre-release: nobody is updated to it
-    branches: [windows-cpu]   # builds everything, publishes nothing
+    branches: [dev]   # builds everything, publishes nothing
 
 env:
   KEEP_RELEASES: 3
