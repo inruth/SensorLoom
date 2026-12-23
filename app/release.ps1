@@ -27,6 +27,8 @@ New-Item -ItemType Directory -Force $dist | Out-Null
 Run git -C $root archive --format=zip --prefix="$name/" -o "$stage.src.zip" HEAD
 Expand-Archive "$stage.src.zip" $dist
 Remove-Item "$stage.src.zip"
+# Inria 3DGS is Linux only, and its paths come close to the 260 characters Windows allows
+Remove-Item -Recurse -Force (Join-Path $stage 'vendor')
 Copy-Item (Join-Path $app 'target\release\loom-studio.exe'), (Join-Path $app 'target\release\loom-cli.exe'), (Join-Path $app 'target\release\loom_raster.dll') (Join-Path $stage 'bin')
 if ($Wheels) {
   New-Item -ItemType Directory (Join-Path $stage 'wheels') | Out-Null

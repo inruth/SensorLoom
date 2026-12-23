@@ -59,7 +59,7 @@ function Main {
   if ($Update -and -not $have) { throw "no Sensorloom install in $Dir to update (run without -Update to install)" }
   if (-not $have -and (Test-Path $Dir)) { throw "$Dir exists and is not a Sensorloom install; move it away or use -Dir" }
 
-  $tmp = Join-Path ([IO.Path]::GetTempPath()) ('sensorloom-' + [Guid]::NewGuid().ToString('N'))
+  $tmp = Join-Path ([IO.Path]::GetTempPath()) ('sl-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))   # short: Windows paths end at 260 characters
   New-Item -ItemType Directory $tmp | Out-Null
   try {
     if (-not $Zip) {

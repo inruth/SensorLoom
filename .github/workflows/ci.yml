@@ -193,20 +193,10 @@ jobs:
 
       - name: Release bundle, installer, update and rollback
         if: ${{ !cancelled() && runner.os == 'Windows' }}
-        shell: powershell
+        shell: bash
         run: |
-          $ErrorActionPreference = 'Stop'
-          app\release.ps1 -NoTest -Installer
-          $zip = (Get-ChildItem app\dist\*.zip | Select-Object -First 1).FullName
-          $dir = Join-Path $env:RUNNER_TEMP 'sl'
-          scripts\install.ps1 -Zip $zip -Dir $dir -NoSetup
-          New-Item -ItemType Directory "$dir\data" | Out-Null
-          Set-Content "$dir\data\mine.txt" 'x'
-          scripts\install.ps1 -Zip $zip -Dir $dir -NoSetup -Update
-          scripts\install.ps1 -Dir $dir -Rollback
-          foreach ($f in 'data\mine.txt', 'bin\loom-studio.exe', 'bin\loom_raster.dll', 'VERSION') { if (-not (Test-Path "$dir\$f")) { throw "$f is gone" } }
-          & "$dir\bin\loom.cmd" list
-          if ($LASTEXITCODE -ne 0) { throw 'bin\loom of the bundle does not run' }
+          .github/annotate.sh powershell -NoProfile -ExecutionPolicy Bypass -File app/release.ps1 -NoTest -Installer
+          .github/annotate.sh powershell -NoProfile -ExecutionPolicy Bypass -File .github/test-bundle.ps1
 
       - name: The .exe installer and its uninstaller
         if: ${{ !cancelled() && runner.os == 'Windows' }}
