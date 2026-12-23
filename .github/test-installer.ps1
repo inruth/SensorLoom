@@ -38,7 +38,7 @@ Check ((Install $other @('/NOSETUP')) -ne 0) 'refuses a folder with other files'
 Check (@(Get-ChildItem $other).Count -eq 1) 'leaves that folder alone'
 
 Check ((Install $dir @()) -eq 0) 'installs'
-foreach ($f in 'bin\loom-studio.exe', 'bin\loom_raster.dll', 'venvs\3dgs\Scripts\python.exe', 'tools\uv\uv.exe', 'config\local.toml') { Check (Test-Path (Join-Path $dir $f)) $f }
+foreach ($f in 'bin\loom-studio.exe', 'bin\loom_raster.dll', 'venvs\3dgs\Scripts\python.exe', 'tools\uv\uv.exe', 'tools\colmap-*\bin\colmap.exe', 'tools\ffmpeg\ffmpeg.exe', 'config\local.toml') { Check (Test-Path (Join-Path $dir $f)) $f }
 Get-Content (Join-Path $dir 'config\local.toml')
 Check (Test-Path $key) 'is listed under Settings > Apps'
 Check (Test-Path $link) 'is in the Start menu'

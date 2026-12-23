@@ -123,8 +123,8 @@ if ($Rig) {
 }
 
 New-Item -ItemType Directory -Force $Tools | Out-Null
-$paths = @()
-if (-not (Get-Command colmap -ErrorAction SilentlyContinue)) {
+$paths = @()   # self-contained: its own COLMAP and ffmpeg, also when this machine has some (they may be old or without CUDA)
+if ($SelfContained -or -not (Get-Command colmap -ErrorAction SilentlyContinue)) {
   $kind = if ($Cpu) { 'nocuda' } else { 'cuda' }
   $dir = Join-Path $Tools 'colmap'
   $which = Join-Path $dir 'sensorloom.txt'   # which build is there
@@ -140,7 +140,7 @@ if (-not (Get-Command colmap -ErrorAction SilentlyContinue)) {
   }
   $paths += Join-Path $dir 'bin'
 }
-if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+if ($SelfContained -or -not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
   $ff = Join-Path $Tools 'ffmpeg'
   if (-not (Test-Path (Join-Path $ff 'ffmpeg.exe'))) {
     Step "ffmpeg -> $ff"
