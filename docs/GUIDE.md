@@ -31,7 +31,7 @@ sensorloom/
 │   │                          8 GB (rtx4060), 12 GB (vram12), 16 GB (vram16), 24 GB+ (rtx4090)
 │   ├── ingest/video/          any video -> frames (sharpest-of-N pick)          (pick one)
 │   ├── dataset/upright/       stands every scene upright before training
-│   ├── ingest/quest/          Meta Quest 3 capture -> posed photos + depth point cloud
+│   ├── ingest/quest/          headset capture -> posed photos + depth point cloud
 │   ├── ingest/ros2bag/        any rosbag2 -> sensor inventory, frames, imu.csv
 │   ├── sfm/colmap/            frames -> COLMAP dataset (masks undistorted too)
 │   ├── dataset/holdout_split/ train / test split by capture moment             (any)
@@ -48,7 +48,7 @@ sensorloom/
 │   ├── colmap_to_splat.toml      From "Photos with camera poses (COLMAP)" (e.g. the sample)
 │   ├── rig_to_splat.toml         From "Sensor rig"                      any LiDAR + camera (+ IMU) rig
 │   ├── rig_check.toml            the same, first 30 s, calibration check picture only (Rigs > New custom rig)
-│   ├── quest_to_splat.toml       From "Meta Quest capture"              Setup "Headset poses and depth"
+│   ├── quest_to_splat.toml       From a headset capture                 Setup "Headset poses and depth"
 │   ├── ros2bag_to_splat.toml     From "Sensor rig"                      Setup "One camera, no LiDAR"
 │   └── presets/               camera-type param sets = more Setups of video_to_splat (GoPro, drone, phone)
 └── vendor/gaussian-splatting/ Inria code, SIBR viewer removed, one CUDA 13 rasterizer copy
@@ -89,7 +89,7 @@ bin/loom run platform.cuda13 --out data/out/check    # toolkit + venv sanity che
 bin/loom pipeline pipelines/video_to_splat.toml --input video=data/in/clip.mp4 --preset gopro-wide
 
 # any ROS 2 bag (360 camera: cut into 4 pinhole views)
-bin/loom pipeline pipelines/quest_to_splat.toml --input capture=data/in/my_capture.zip   # Meta Quest 3 / 3S
+bin/loom pipeline pipelines/quest_to_splat.toml --input capture=data/in/my_capture.zip   # headset capture
 bin/loom pipeline pipelines/ros2bag_to_splat.toml --input bag=data/in/my_bag \
     --set frames.equirect_views=4 --set sfm.camera_model=PINHOLE --select trainers=3dgut
 

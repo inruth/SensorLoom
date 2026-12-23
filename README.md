@@ -67,9 +67,9 @@ camera. Scores for all three trainers: [docs/GUIDE.md](docs/GUIDE.md#sample-resu
 Then try your own: From *Video file*, choose a video, Start run. Walk slowly around the subject
 while filming; 1-3 minutes of video is plenty.
 
-A **Meta Quest 3 / 3S** works too: record with OpenQuestCapture or Quest Reality Capture and choose
-the `.zip` under From *Meta Quest capture*. The headset's own poses and depth are used, so COLMAP is
-not needed. Turn your head slowly while recording.
+A **headset capture** works too: choose its `.zip` under the headset option in From, which names the
+recordings it reads. The headset's own poses and depth are used, so COLMAP is not needed. Turn your
+head slowly while recording.
 
 The **Setup** tab says what is missing on this machine and how to fix it. The GPU profile is
 picked from your card's memory; the trainer, camera preset and the options under *Advanced*
