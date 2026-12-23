@@ -157,6 +157,7 @@ jobs:
           .github/annotate.sh "$py" -m pytest -q tests
 
       - name: The steps for this machine are ready
+        if: ${{ !cancelled() }}   # one run shows every problem
         run: |
           "$LOOM" doctor || true
           for m in trainers.gsplat sfm.colmap ingest.video eval.masked_metrics fusion.rig; do
@@ -165,13 +166,15 @@ jobs:
           done
 
       - name: Frames from a video
+        if: ${{ !cancelled() }}   # one run shows every problem
         run: |
-          export PATH="$PATH:$LOCALAPPDATA/sensorloom/tools/ffmpeg"
+          [ "$RUNNER_OS" != Windows ] || export PATH="$PATH:$(cygpath -u "$LOCALAPPDATA")/sensorloom/tools/ffmpeg"
           ffmpeg -loglevel error -f lavfi -i testsrc2=size=640x360:rate=30:duration=3 clip.mp4
           .github/annotate.sh "$LOOM" run ingest.video --in video=clip.mp4 --out data/out/frames --set sharp_pick=3
           [ "$(ls data/out/frames/images | wc -l)" -ge 5 ]
 
       - name: Train a splat without a GPU
+        if: ${{ !cancelled() }}   # one run shows every problem
         run: |
           scripts/get-sample.sh
           .github/annotate.sh "$LOOM" pipeline pipelines/colmap_to_splat.toml --input dataset=data/in/sample-tree --name cpu \
@@ -181,7 +184,7 @@ jobs:
 
       # through the .cmd file, as a user types it
       - name: bin\loom
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: cmd
         run: |
           bin\loom list
@@ -189,7 +192,7 @@ jobs:
           bin\loom status data\out\cpu
 
       - name: Release bundle, installer, update and rollback
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
@@ -206,7 +209,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'bin\loom of the bundle does not run' }
 
       - uses: actions/upload-artifact@v7
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         with:
           name: windows-bundle
           path: app/dist/*.zip
