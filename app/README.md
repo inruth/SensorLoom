@@ -21,7 +21,8 @@ tar xzf sensorloom-0.10.0-linux-x86_64.tar.gz && cd sensorloom-0.10.0-linux-x86_
 bin/loom-studio         # finds the modules next to it; no LOOM_ROOT needed
 ```
 
-On Windows: `sensorloom-<version>-windows-x86_64.zip`, `setup.ps1`, `bin\loom-studio.exe`.
+On Windows: `sensorloom-<version>-windows-x86_64.zip`, `setup.ps1`, `bin\loom-studio.exe`;
+or `sensorloom-<version>-windows-x86_64-setup.exe` (`windows/sensorloom.iss`, Inno Setup).
 
 **From source:**
 

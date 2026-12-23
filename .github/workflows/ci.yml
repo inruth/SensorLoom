@@ -196,7 +196,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          app\release.ps1 -NoTest
+          app\release.ps1 -NoTest -Installer
           $zip = (Get-ChildItem app\dist\*.zip | Select-Object -First 1).FullName
           $dir = Join-Path $env:RUNNER_TEMP 'sl'
           scripts\install.ps1 -Zip $zip -Dir $dir -NoSetup
@@ -208,9 +208,16 @@ jobs:
           & "$dir\bin\loom.cmd" list
           if ($LASTEXITCODE -ne 0) { throw 'bin\loom of the bundle does not run' }
 
+      - name: The .exe installer and its uninstaller
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: bash
+        run: .github/annotate.sh powershell -NoProfile -ExecutionPolicy Bypass -File .github/test-installer.ps1
+
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         with:
           name: windows-bundle
-          path: app/dist/*.zip
+          path: |
+            app/dist/*.zip
+            app/dist/*-setup.exe
           retention-days: 7

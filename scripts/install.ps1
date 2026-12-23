@@ -23,7 +23,8 @@ function Say($t) { Write-Host "`n== $t" }
 function Installed($d) { $f = Join-Path $d 'VERSION'; if (Test-Path $f) { (Get-Content $f -TotalCount 1).Trim() } else { '' } }
 
 # Yours: never moved by an update
-$Keep = 'data', 'local'
+$Keep = 'data', 'local', 'venvs', 'tools'   # venvs, tools: setup.ps1 -SelfContained
+$KeepRoot = 'unins*'                        # the .exe installer's uninstaller
 $KeepConfig = 'local.toml', 'setup-options'
 
 # Move the program files of $from to $to. File by file: Windows lets a running program's file be
@@ -32,7 +33,7 @@ function MoveProgram($from, $to) {
   foreach ($f in Get-ChildItem -LiteralPath $from -Recurse -File -Force) {
     $rel = $f.FullName.Substring($from.Length).TrimStart('\', '/')
     $parts = $rel -split '[\\/]'
-    if ($parts[0] -in $Keep) { continue }
+    if ($parts[0] -in $Keep -or ($parts.Count -eq 1 -and $rel -like $KeepRoot)) { continue }
     if ($parts[0] -eq 'config' -and $parts.Count -eq 2 -and $parts[1] -in $KeepConfig) { continue }
     $dst = Join-Path $to $rel
     New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null

@@ -2,9 +2,10 @@
 Builds Sensorloom Studio on Windows and packages it: app\dist\sensorloom-<version>-windows-x86_64.zip
 (+ .sha256), the repo at HEAD plus bin\loom-studio.exe, bin\loom-cli.exe and bin\loom_raster.dll.
 A gsplat wheel in -Wheels (built by .github/workflows/release.yml) goes into wheels\, so users need
-no compiler. The Linux bundle is app/release.sh.
+no compiler. -Installer also makes sensorloom-<version>-windows-x86_64-setup.exe with Inno Setup
+(app\windows\sensorloom.iss). The Linux bundle is app/release.sh.
 #>
-param([switch]$NoTest, [string]$Wheels = '')
+param([switch]$NoTest, [switch]$Installer, [string]$Wheels = '')
 $ErrorActionPreference = 'Stop'
 $app = $PSScriptRoot
 $root = Split-Path $app
@@ -38,3 +39,11 @@ Compress-Archive $stage "$stage.zip"
 $hash = (Get-FileHash "$stage.zip" -Algorithm SHA256).Hash.ToLower()
 [IO.File]::WriteAllText("$stage.zip.sha256", "$hash  $name.zip`n")
 Write-Host "release: $stage.zip"
+if ($Installer) {
+  $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+  if (-not (Test-Path $iscc)) { throw 'Inno Setup 6 not found (jrsoftware.org)' }
+  Run $iscc /Qp "/DVersion=$version" "/DStage=$stage" "/O$dist" "/F$name-setup" (Join-Path $app 'windows\sensorloom.iss')
+  $hash = (Get-FileHash "$stage-setup.exe" -Algorithm SHA256).Hash.ToLower()
+  [IO.File]::WriteAllText("$stage-setup.exe.sha256", "$hash  $name-setup.exe`n")
+  Write-Host "release: $stage-setup.exe"
+}

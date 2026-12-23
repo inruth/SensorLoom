@@ -6,11 +6,15 @@ checks the machine (bin\loom doctor). Nothing needs administrator rights.
   ... setup.ps1 -Cpu                                          CPU only, also with a GPU
   ... setup.ps1 -Rig                                          also sensor rigs from a rig file (LiDAR, cameras, IMU)
 
+  ... setup.ps1 -SelfContained                                everything inside this folder (venvs\, tools\):
+                                                              Python, PyTorch, COLMAP, caches. What the
+                                                              .exe installer uses, so removing it leaves nothing
+
 Options: -Venvs DIR (default %USERPROFILE%\venvs), -Tools DIR (default %LOCALAPPDATA%\sensorloom\tools)
 Safe to rerun: what is there already is kept. Paths it chose are written to config\local.toml
 (created if missing, never overwritten). Inria 3DGS, NVIDIA 3DGUT and ROS steps are Linux only.
 #>
-param([switch]$Cpu, [switch]$Rig, [string]$Venvs = (Join-Path $env:USERPROFILE 'venvs'), [string]$Tools = (Join-Path $env:LOCALAPPDATA 'sensorloom\tools'))
+param([switch]$Cpu, [switch]$Rig, [switch]$SelfContained, [switch]$Pause, [string]$Venvs = (Join-Path $env:USERPROFILE 'venvs'), [string]$Tools = (Join-Path $env:LOCALAPPDATA 'sensorloom\tools'))
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is many times slower with its bar
 $Root = $PSScriptRoot
@@ -26,8 +30,25 @@ $ColmapSha = @{
   nocuda = 'c493d88cb4a43f21afba42cb55bf786e5434a0420e73db0ba1454c5d8b3686ae'
 }
 
+if ($SelfContained) {
+  $Venvs = Join-Path $Root 'venvs'
+  $Tools = Join-Path $Root 'tools'
+  # uv, the Python it downloads and its cache; downloaded model weights
+  $env:UV_UNMANAGED_INSTALL = Join-Path $Tools 'uv'
+  $env:UV_PYTHON_INSTALL_DIR = Join-Path $Tools 'python'
+  $env:UV_PYTHON_PREFERENCE = 'only-managed'
+  $env:UV_PYTHON_INSTALL_BIN = '0'
+  $env:UV_PYTHON_INSTALL_REGISTRY = '0'
+  $env:UV_CACHE_DIR = Join-Path $Tools 'uv-cache'
+  $env:PATH = "$env:UV_UNMANAGED_INSTALL;$env:PATH"
+}
+
+# the installer's window would close before a message can be read
+function Leave($code) { if ($Pause -and $code -ne 0) { Read-Host "`nPress Enter to close" | Out-Null }; exit $code }
+trap { Write-Host "`nsetup: $_" -ForegroundColor Red; Leave 1 }
+
 function Step($t) { Write-Host "`n== $t" }
-function Fail($t) { Write-Host "`nsetup: $t" -ForegroundColor Red; exit 1 }
+function Fail($t) { Write-Host "`nsetup: $t" -ForegroundColor Red; Leave 1 }
 function Run($exe) {
   & $exe @args
   if ($LASTEXITCODE -ne 0) { Fail "$exe $args failed (exit $LASTEXITCODE)" }
@@ -37,7 +58,7 @@ function Slash($p) { $p.Replace('\', '/') }
 
 # remembered, so updates (scripts\install.ps1) set up the same environments again
 New-Item -ItemType Directory -Force (Join-Path $Root 'config') | Out-Null
-$opts = @(); if ($Cpu) { $opts += '-Cpu' }; if ($Rig) { $opts += '-Rig' }
+$opts = @(); if ($Cpu) { $opts += '-Cpu' }; if ($Rig) { $opts += '-Rig' }; if ($SelfContained) { $opts += '-SelfContained' }
 WriteText (Join-Path $Root 'config\setup-options') ($opts -join ' ')
 
 Step 'Checking the basics'
@@ -117,13 +138,16 @@ if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
 
 # ---- config\local.toml for what is not in its usual place
 $toml = @()
+$envs = @()
 if ($Cpu -and (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) { $toml += '[defaults]', 'platform = "cpu"', '' }   # a choice the runner has to know about
-if ($paths) { $toml += '[env]', ('PATH = "' + (($paths | ForEach-Object { Slash $_ }) -join ';') + ';${PATH}"'), '' }
+if ($paths) { $envs += ('PATH = "' + (($paths | ForEach-Object { Slash $_ }) -join ';') + ';${PATH}"') }
+if ($SelfContained) { $envs += "TORCH_HOME = `"$(Slash (Join-Path $Tools 'torch'))`"" }
+if ($envs) { $toml += @('[env]') + $envs + '' }
 # Windows has no Python of its own (python.exe may only open the Store)
 $toml += '[runtimes.system]', "python = `"$(Slash $py)`"", ''
 if ($Venvs -ne (Join-Path $env:USERPROFILE 'venvs')) {
   $toml += '[runtimes.gs]', "python = `"$(Slash $py)`"", ''
-  if ($Rig) { $toml += '[runtimes.rig]', "python = `"$(Slash $rigPy)`"", '' }
+  if ($Rig -or $SelfContained) { $toml += '[runtimes.rig]', "python = `"$(Slash (Join-Path $Venvs 'rig\Scripts\python.exe'))`"", '' }   # self-contained: also when added later
 }
 if ($toml) {
   $file = Join-Path $Root 'config\local.toml'
@@ -141,4 +165,5 @@ Step 'Checking every module (bin\loom doctor)'
 & (Join-Path $Root 'bin\loom.cmd') doctor
 Write-Host "`nDone. Steps marked MISSING above list what they still need."
 Write-Host 'Start the app: bin\loom-studio.exe'
+if ($SelfContained) { Remove-Item -Recurse -Force $env:UV_CACHE_DIR -ErrorAction SilentlyContinue }   # some GB, only useful during setup
 exit 0

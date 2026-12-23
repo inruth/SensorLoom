@@ -28,7 +28,11 @@ everything runs on the processor: slower, with smaller pictures and lighter spla
    **Sensorloom Studio** to the app menu (and `loom`, `loom-studio` to `~/.local/bin`). Add
    setup options after `-s --`, e.g. `| bash -s -- -- --rig` for sensor rigs.
 
-   On **Windows**, in PowerShell (into `%USERPROFILE%\sensorloom`; also gets COLMAP and ffmpeg, no
+   On **Windows**, download and run `sensorloom-<version>-windows-x86_64-setup.exe` from the
+   [Releases](https://github.com/inruth/SensorLoom/releases) page. It needs no administrator rights,
+   keeps everything it downloads in its own folder, and is removed under Settings > Apps (which asks
+   before deleting your recordings and results). It is not signed, so Windows may warn about an unknown
+   publisher: *More info* > *Run anyway*. Or in PowerShell (into `%USERPROFILE%\sensorloom`; also gets COLMAP and ffmpeg, no
    administrator rights needed):
 
    ```powershell

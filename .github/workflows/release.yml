@@ -96,7 +96,7 @@ jobs:
 
       - name: Build, test, package
         shell: powershell
-        run: app\release.ps1 -Wheels wheels
+        run: app\release.ps1 -Wheels wheels -Installer
 
       - uses: actions/upload-artifact@v7
         with:
@@ -104,6 +104,8 @@ jobs:
           path: |
             app/dist/*.zip
             app/dist/*.zip.sha256
+            app/dist/*-setup.exe
+            app/dist/*-setup.exe.sha256
 
   publish:
     needs: [build, windows]
@@ -122,6 +124,7 @@ jobs:
         run: |
           f="$(ls *.tar.gz)"
           w="$(ls *.zip)"
+          x="$(ls *-setup.exe)"
           pre=(); case "$GITHUB_REF_NAME" in *-*) pre=(--prerelease) ;; esac
           cat > notes.md <<EOF
           **Linux** (x86_64, glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+, Fedora 36+): download \`$f\`, then:
@@ -132,7 +135,12 @@ jobs:
           bin/loom-studio      # the app; its Setup tab shows anything still missing
           \`\`\`
 
-          **Windows** 10 / 11 (x86_64), in PowerShell; an NVIDIA GPU is used if there is one:
+          **Windows** 10 / 11 (x86_64): download and run \`$x\`. It installs for your user and downloads
+          PyTorch and COLMAP (several GB); an NVIDIA GPU is used if there is one. Windows may warn that the
+          publisher is unknown, as the installer is not signed: *More info* > *Run anyway*. Remove it under
+          Settings > Apps.
+
+          Or in PowerShell:
 
           \`\`\`powershell
           & ([scriptblock]::Create((irm https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_REF_NAME/scripts/install.ps1))) -Version $GITHUB_REF_NAME
@@ -142,7 +150,7 @@ jobs:
 
           Every download has a \`.sha256\` with its checksum.
           EOF
-          gh release create "$GITHUB_REF_NAME" "$f" "$f.sha256" "$w" "$w.sha256" \
+          gh release create "$GITHUB_REF_NAME" "$f" "$f.sha256" "$w" "$w.sha256" "$x" "$x.sha256" \
             --repo "$GITHUB_REPOSITORY" --title "Sensorloom Studio ${GITHUB_REF_NAME#v}" --notes-file notes.md "${pre[@]}"
 
       - name: Remove old releases
