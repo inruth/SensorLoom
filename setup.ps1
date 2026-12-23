@@ -30,6 +30,10 @@ $ColmapSha = @{
   nocuda = 'c493d88cb4a43f21afba42cb55bf786e5434a0420e73db0ba1454c5d8b3686ae'
 }
 
+# rerun in a folder the .exe installer made (as the Setup tab suggests): keep everything inside it
+$before = Join-Path $Root 'config\setup-options'
+if (-not $PSBoundParameters.ContainsKey('Venvs') -and -not $PSBoundParameters.ContainsKey('Tools') -and (Test-Path $before) -and ((Get-Content $before -Raw) -match '-SelfContained')) { $SelfContained = $true }
+
 if ($SelfContained) {
   $Venvs = Join-Path $Root 'venvs'
   $Tools = Join-Path $Root 'tools'

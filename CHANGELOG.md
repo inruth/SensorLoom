@@ -19,6 +19,9 @@ For testing on Windows, above all with an NVIDIA GPU, which has not been tried y
 - Running the setup again after adding an NVIDIA GPU replaces the CPU build of PyTorch.
 - Fixed the Windows installer stopping with "untrusted mount point" (os error 448) on accounts without
   administrator rights.
+- Fixed gsplat training on an NVIDIA GPU in Windows stopping with "No module named 'utils'".
+- The Setup tab on Windows no longer lists the ROS step `slam.loop2d` as missing: it is Linux only.
+- `setup.ps1` run by hand in a folder made by the Windows installer keeps everything inside that folder.
 - One Linux download for Ubuntu 22.04, 24.04 and 26.04, tested on all three before a release.
 - gsplat: `max_gaussians` limits how many Gaussians a run may grow to.
 - Modules can say which device and system they need (`device`, `os`), see `docs/MODULES.md`.

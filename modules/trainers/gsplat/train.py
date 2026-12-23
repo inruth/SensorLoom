@@ -26,17 +26,11 @@ import loom
 
 E = os.environ
 sys.path.insert(0, os.path.join(E['LOOM_ROOT'], 'lib'))
-sys.path.insert(0, os.path.join(E['LOOM_VENDOR'], 'gaussian-splatting'))
 sys.path.insert(0, E['LOOM_MODULE_DIR'])
 from common import load_cameras, load_image, save_ply, SH_C0
 from colmap_io import read_ply_points
-from loom_raster import DEVICE as dev, knn_dist2, rasterization
+from loom_raster import DEVICE as dev, knn_dist2, rasterization, ssim
 from gsplat.strategy import MCMCStrategy, DefaultStrategy
-
-if dev == 'cuda':
-    from utils.loss_utils import ssim
-else:
-    from loom_raster import ssim_cpu as ssim
 
 P = lambda k: E[f'LOOM_P_{k.upper()}']
 ITERS, MW = int(P('iterations')), int(P('max_width'))

@@ -74,6 +74,18 @@ def test_ssim():
     assert v.item() < 0.95 and math.isfinite(b.grad.abs().sum().item()) and b.grad.abs().sum() > 0
 
 
+def test_ssim_torch_is_the_same():
+    torch.manual_seed(0)
+    a = torch.rand(1, 3, 40, 50)
+    b = (a + 0.2 * torch.rand_like(a)) / 1.2
+    x, y = b.clone().requires_grad_(), b.clone().requires_grad_()
+    v, w = lr.ssim_cpu(x, a), lr.ssim_torch(y, a)
+    v.backward()
+    w.backward()
+    assert v.item() == pytest.approx(w.item(), abs=1e-5)
+    assert torch.allclose(x.grad, y.grad, atol=1e-6)
+
+
 def test_knn():
     x = torch.tensor([[0.0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], [5, 5, 5]])
     assert lr.knn_dist2(x)[0].item() == pytest.approx(1)

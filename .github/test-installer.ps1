@@ -44,7 +44,11 @@ Check (Test-Path $key) 'is listed under Settings > Apps'
 Check (Test-Path $link) 'is in the Start menu'
 $base = & (Join-Path $dir 'venvs\3dgs\Scripts\python.exe') -c 'import sys; print(sys.base_prefix)'
 Check ($base -like "$dir*") "has its own Python ($base)"
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $dir 'setup.ps1')
+Check ($LASTEXITCODE -eq 0 -and (Get-Content (Join-Path $dir 'config\setup-options') -Raw) -match '-SelfContained') 'setup.ps1 run again by hand stays inside the folder'
 $loom = Join-Path $dir 'bin\loom.cmd'
+$doctor = (& $loom doctor) -join "`n"
+Check ($doctor -notmatch 'MISSING +slam' -and $doctor -match '2D loop closure only runs on linux') 'ROS steps are not reported as missing'
 $photos = "$PWD\data\in\sample-tree"
 Push-Location $dir   # else the runner takes the checkout this test runs in
 & $loom pipeline pipelines/colmap_to_splat.toml --input "dataset=$photos" --name exe --set train.iterations=30 --set train.max_width=320

@@ -241,6 +241,26 @@ def ssim_cpu(a, b):
     return _Ssim.apply(a[0], b[0])
 
 
+def ssim_torch(a, b):
+    """The same in PyTorch, on any device: 11 x 11 Gaussian window (sigma 1.5), zero padding."""
+    c = a.shape[1]
+    x = torch.arange(11, device=a.device, dtype=a.dtype) - 5
+    g = torch.exp(-x * x / (2 * 1.5**2))
+    g = (g / g.sum()).expand(c, 1, 11)
+
+    def blur(t):  # the window is separable: rows, then columns
+        t = torch.nn.functional.conv2d(t, g[:, :, None, :], padding=(0, 5), groups=c)
+        return torch.nn.functional.conv2d(t, g[:, :, :, None], padding=(5, 0), groups=c)
+
+    ma, mb = blur(a), blur(b)
+    va, vb, cov = blur(a * a) - ma * ma, blur(b * b) - mb * mb, blur(a * b) - ma * mb
+    c1, c2 = 0.01**2, 0.03**2
+    return ((2 * ma * mb + c1) * (2 * cov + c2) / ((ma * ma + mb * mb + c1) * (va + vb + c2))).mean()
+
+
+ssim = ssim_torch if DEVICE == 'cuda' else ssim_cpu
+
+
 def knn_dist2(xyz):
     """Mean squared distance of each point to its 3 nearest others (simple-knn's distCUDA2)."""
     if xyz.is_cuda:

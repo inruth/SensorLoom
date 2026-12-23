@@ -3,6 +3,7 @@ id          = "slam.loop2d"
 name        = "2D loop closure"
 category    = "slam"
 select      = "many"
+os          = "linux"           # needs a ROS 2 install
 description = "Correct heading / position drift of any LiDAR trajectory on one level floor: cut the walk into short submaps (locally consistent), turn each into a 2D wall image (slice between floor and ceiling, seen from above), place each submap by matching its walls against everything placed so far, then solve a small 2D pose graph (x, y, heading) and write the corrected trajectory. Height, roll and pitch stay as they were. Writes plan views before / after to check by eye. No rig parameters: any ros2bag with a PointCloud2 topic and a TUM trajectory of that LiDAR."
 requires    = []
 
