@@ -67,7 +67,13 @@ if (-not $Cpu) {
   if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) { $gpu = (& nvidia-smi --query-gpu=name,compute_cap --format=csv,noheader | Select-Object -First 1) }
   if ($gpu) { Write-Host "GPU: $gpu" } else { Write-Host 'No NVIDIA GPU found (nvidia-smi): setting up for the CPU.'; $Cpu = $true }
 }
-if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
+if ($SelfContained) {
+  # its own uv, also when this user has one: the same on every machine
+  if (-not (Test-Path (Join-Path $env:UV_UNMANAGED_INSTALL 'uv.exe'))) {
+    Step 'Getting uv (the Python package manager)'
+    Run powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://astral.sh/uv/install.ps1 | iex'
+  }
+} elseif (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
   $env:PATH = "$env:USERPROFILE\.local\bin;$env:PATH"
   if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     Step 'Installing uv (the Python package manager) for this user'
