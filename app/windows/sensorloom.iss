@@ -2,7 +2,7 @@
 ; Everything goes into one folder: the program, and what setup.ps1 -SelfContained downloads (venvs\,
 ; tools\). No administrator rights. The uninstaller removes all of it and asks about your data.
 ;
-; Silent use: setup.exe /VERYSILENT /DIR=... [/TASKS=rig,cpu] [/NOSETUP] ; unins000.exe /VERYSILENT [/DELETEDATA]
+; Silent use: setup.exe /VERYSILENT /DIR=... [/TASKS=rig] [/NOSETUP] ; unins000.exe /VERYSILENT [/DELETEDATA]
 
 #define Numbers Copy(Version, 1, Pos("-", Version + "-") - 1)
 
@@ -39,7 +39,6 @@ ConfirmUninstall=Remove %1 with the Python environments and tools it downloaded?
 
 [Tasks]
 Name: rig; Description: "Sensor rigs: read LiDAR, camera and IMU recordings (ROS bags)"; Flags: unchecked
-Name: cpu; Description: "Use the processor only, even if there is an NVIDIA graphics card (slow)"; Flags: unchecked
 Name: desktopicon; Description: "Desktop shortcut"; Flags: unchecked
 
 [Files]
@@ -130,8 +129,6 @@ begin
   Args := '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{app}\setup.ps1') + '" -SelfContained';
   if WizardIsTaskSelected('rig') then
     Args := Args + ' -Rig';
-  if WizardIsTaskSelected('cpu') then
-    Args := Args + ' -Cpu';
   if not WizardSilent then
     Args := Args + ' -Pause';
   WizardForm.StatusLabel.Caption := 'Downloading PyTorch, COLMAP and ffmpeg (several GB; progress is in the other window)...';

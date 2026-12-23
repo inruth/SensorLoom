@@ -86,6 +86,8 @@ $py = Join-Path $gs 'Scripts\python.exe'
 Step "gs environment: $gs"
 if (-not (Test-Path $py)) { Run uv venv --python 3.12 $gs }
 $index = if ($Cpu) { 'cpu' } else { 'cu130' }
+# with its build (+cpu, +cu130): else the other one counts as installed, e.g. after a GPU was added
+$Torch = $Torch | ForEach-Object { "$_+$index" }
 Run uv pip install --python $py @Torch --index-url "https://download.pytorch.org/whl/$index"
 Run uv pip install --python $py @Packages
 if ($Cpu) {
@@ -120,13 +122,16 @@ New-Item -ItemType Directory -Force $Tools | Out-Null
 $paths = @()
 if (-not (Get-Command colmap -ErrorAction SilentlyContinue)) {
   $kind = if ($Cpu) { 'nocuda' } else { 'cuda' }
-  $dir = Join-Path $Tools "colmap-$Colmap-$kind"
-  if (-not (Test-Path (Join-Path $dir 'bin\colmap.exe'))) {
+  $dir = Join-Path $Tools 'colmap'
+  $which = Join-Path $dir 'sensorloom.txt'   # which build is there
+  if (-not (Test-Path $which) -or (Get-Content $which -TotalCount 1) -ne "$Colmap $kind") {
+    if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
     Step "COLMAP $Colmap ($kind) -> $dir"
     $zip = Join-Path $Tools 'colmap.zip'
     Invoke-WebRequest -UseBasicParsing -OutFile $zip "https://github.com/colmap/colmap/releases/download/$Colmap/colmap-x64-windows-$kind.zip"
     if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $ColmapSha[$kind]) { Remove-Item $zip; Fail 'the COLMAP download is damaged (checksum); run setup.ps1 again' }
     Expand-Archive -Force $zip $dir
+    WriteText $which "$Colmap $kind`n"
     Remove-Item $zip
   }
   $paths += Join-Path $dir 'bin'

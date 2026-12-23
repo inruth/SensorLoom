@@ -107,8 +107,26 @@ jobs:
             app/dist/*-setup.exe
             app/dist/*-setup.exe.sha256
 
+  ubuntu:   # the one Linux bundle, on every Ubuntu the README names
+    needs: build
+    runs-on: ubuntu-latest
+    container: ubuntu:${{ matrix.version }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["22.04", "24.04", "26.04"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dl
+      - run: .github/annotate.sh .github/test-linux-bundle.sh "$PWD"/dl/*.tar.gz
+        shell: bash
+
   publish:
-    needs: [build, windows]
+    needs: [build, ubuntu, windows]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -127,7 +145,7 @@ jobs:
           x="$(ls *-setup.exe)"
           pre=(); case "$GITHUB_REF_NAME" in *-*) pre=(--prerelease) ;; esac
           cat > notes.md <<EOF
-          **Linux** (x86_64, glibc 2.35 or newer: Ubuntu 22.04+, Debian 12+, Fedora 36+): download \`$f\`, then:
+          **Linux** (x86_64; tested on Ubuntu 22.04, 24.04 and 26.04, needs glibc 2.35 or newer): download \`$f\`, then:
 
           \`\`\`bash
           tar xzf $f && cd ${f%.tar.gz}

@@ -285,7 +285,10 @@ impl NewRun {
     /// Replace `auto` by this machine's platform and profile, once the GPU query has answered.
     fn hardware(&mut self, sh: &Shared) {
         if self.platform == "auto" && sh.gpu_known() {
-            if let Ok(m) = loom_core::context::pick_platform(&sh.mods, "auto", &|| sh.gpu_line()) {
+            // the last choice of "Run on" holds; a GPU that is gone since then does not
+            let kept = sh.run_on.as_deref().filter(|d| *d == "cpu" || !sh.gpu_line().is_empty());
+            let kept = kept.and_then(|d| sh.mods.in_category("platform").find(|m| m.device.as_deref() == Some(d)));
+            if let Some(m) = kept.or_else(|| loom_core::context::pick_platform(&sh.mods, "auto", &|| sh.gpu_line()).ok()) {
                 self.platform = short(&m.id).to_string();
                 self.fit_device(sh);
             }
@@ -599,21 +602,40 @@ impl NewRun {
         }
 
         ui.add_space(8.0);
-        ui.heading("Platform and GPU");
+        ui.heading("Run on");
         egui::Grid::new("hw").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-            ui.label("Platform");
+            ui.label("Device");
             ui.horizontal(|ui| {
                 let no_gpu = sh.gpu_known() && sh.gpu_line().is_empty();
                 let mut switched = false;
-                for m in sh.mods.in_category("platform") {
-                    let usable = !(no_gpu && m.device.as_deref() == Some("cuda"));
-                    let r = ui.add_enabled(usable, egui::RadioButton::new(self.platform == short(&m.id), &m.name));
+                let mut ps: Vec<_> = sh.mods.in_category("platform").cloned().collect();
+                ps.sort_by_key(|m| m.device.as_deref() == Some("cpu"));
+                for m in &ps {
+                    let cpu = m.device.as_deref() == Some("cpu");
+                    let usable = cpu || !no_gpu;
+                    let alone = ps.iter().filter(|o| o.device == m.device).count() == 1;
+                    let label = match (cpu, alone) {
+                        (true, true) => "CPU".to_string(),
+                        (false, true) => "GPU".to_string(),
+                        (_, false) => m.name.clone(),
+                    };
+                    let r = ui.add_enabled(usable, egui::RadioButton::new(self.platform == short(&m.id), label));
                     let r = r.on_hover_text(&m.description).on_disabled_hover_text("no NVIDIA GPU found (nvidia-smi)");
                     if r.clicked() && self.platform != short(&m.id) {
                         self.platform = short(&m.id).to_string();
+                        sh.remember_run_on(m.device.as_deref().unwrap_or("cuda"));
                         switched = true;
                     }
                 }
+                let gpu = sh.gpu_name();
+                ui.label(
+                    RichText::new(match (self.device(sh) == "cpu", gpu.is_empty()) {
+                        (true, true) => "no NVIDIA GPU found: smaller pictures and a lighter splat".to_string(),
+                        (true, false) => "much slower than the GPU, with smaller pictures and a lighter splat".to_string(),
+                        (false, _) => gpu,
+                    })
+                    .weak(),
+                );
                 if switched {
                     self.profile_from_gpu = true;
                     self.hardware(sh);

@@ -19,7 +19,10 @@ MIN_ALPHA = 1.0 / 255.0
 def _device():
     want = os.environ.get('LOOM_DEVICE', '')  # set by the platform module; empty = what is there
     if want == 'cuda' and not torch.cuda.is_available():
-        raise SystemExit('this step was set to run on the GPU, but PyTorch sees no CUDA GPU (platform cpu runs without one)')
+        raise SystemExit(
+            'this run is set to the GPU, but PyTorch sees none. Choose Run on: CPU (--platform cpu), or, if this machine has an NVIDIA GPU, '
+            'run the setup (or the Windows installer) again: it may have been set up without one.'
+        )
     return want or ('cuda' if torch.cuda.is_available() else 'cpu')
 
 

@@ -14,7 +14,10 @@ For testing on Windows, above all with an NVIDIA GPU, which has not been tried y
 - **Windows 10 / 11**, with an NVIDIA GPU or without: the app, the runner, a one-line installer
   (`scripts/install.ps1`), a setup `.exe` with an uninstaller, `setup.ps1` and updates from the app. Trains with gsplat; Inria 3DGS, 3DGUT
   and the ROS steps stay Linux only.
-- New run shows only what this machine can run and picks the platform by itself (`--platform auto`).
+- New run has a **Run on: GPU / CPU** switch that remembers your choice, and shows only what this machine
+  can run (`--platform auto` on the command line).
+- Running the setup again after adding an NVIDIA GPU replaces the CPU build of PyTorch.
+- One Linux download for Ubuntu 22.04, 24.04 and 26.04, tested on all three before a release.
 - gsplat: `max_gaussians` limits how many Gaussians a run may grow to.
 - Modules can say which device and system they need (`device`, `os`), see `docs/MODULES.md`.
 

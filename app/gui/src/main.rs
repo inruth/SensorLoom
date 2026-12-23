@@ -112,13 +112,32 @@ pub struct Shared {
     /// nvidia-smi line "<name>, <MiB>, <compute cap>" (util::gpu_query), filled by a background
     /// thread at startup
     pub gpu: Arc<Mutex<Option<String>>>,
+    /// last choice of "Run on" in New run ("cuda" or "cpu"), kept between starts
+    pub run_on: Option<String>,
     /// machine check (Setup tab), run in the background at startup
     pub doctor: setup_view::Doctor,
     /// one-line feedback shown in the top bar
     pub message: Option<(String, bool)>,
 }
 
+fn app_settings() -> PathBuf {
+    loom_core::sys::config_dir().join("sensorloom/app.json")
+}
+
+fn load_run_on() -> Option<String> {
+    let j: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(app_settings()).ok()?).ok()?;
+    j.get("run_on")?.as_str().map(str::to_string)
+}
+
 impl Shared {
+    pub fn remember_run_on(&mut self, device: &str) {
+        self.run_on = Some(device.to_string());
+        let p = app_settings();
+        let _ = std::fs::create_dir_all(p.parent().unwrap());
+        if let Err(e) = util::write_json(&p, &serde_json::json!({ "run_on": device })) {
+            self.error(format!("could not save the choice: {e}"));
+        }
+    }
     /// nvidia-smi has answered (or is not there)
     pub fn gpu_known(&self) -> bool {
         self.gpu.lock().unwrap().is_some()
@@ -190,7 +209,7 @@ impl Studio {
             let gpu = Arc::new(Mutex::new(None));
             let g = gpu.clone();
             std::thread::spawn(move || *g.lock().unwrap() = Some(util::gpu_query()));
-            Shared { root, mods, load_error, gpu, doctor: Default::default(), message: None }
+            Shared { root, mods, load_error, gpu, run_on: load_run_on(), doctor: Default::default(), message: None }
         });
         let mut s = Studio {
             new_run: new_run::NewRun::default(),

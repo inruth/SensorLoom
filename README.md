@@ -6,11 +6,27 @@ desktop app in `app/`) can list them, let you pick one per category (CUDA versio
 trainer, …), and run them without knowing what is inside. Swap trainers (Inria 3DGS, NVIDIA
 3DGUT, gsplat) on the same data, and add your own sensor rig without touching the rest.
 
+## Download
+
+Get the newest version from the **[latest release](https://github.com/inruth/SensorLoom/releases/latest)**:
+
+| Your computer | File to pick | Then |
+|---|---|---|
+| Windows 10 / 11 | `sensorloom-…-windows-x86_64-setup.exe` | Run it. Remove it again under *Settings > Apps*. |
+| Ubuntu 22.04, 24.04, 26.04 | `sensorloom-…-linux-x86_64.tar.gz` | Unpack it, run `./setup.sh`, then `bin/loom-studio`. Or use the one line [below](#quick-start). |
+
+There is one file per system, with or without an NVIDIA GPU: setup looks for one and downloads what
+fits (several GB). In the app, **Run on** in *New run* switches between **GPU** and **CPU**. If you add
+a GPU later, run the installer or `./setup.sh` again. The other files are for updates (`.zip`) and
+checksums (`.sha256`).
+
+The Windows installer is not signed, so Windows may warn about an unknown publisher: *More info* >
+*Run anyway*.
+
 ## Quick start
 
-You need Linux or Windows 10 / 11 (64-bit), best with an NVIDIA GPU (8 GB or more). Without one,
-everything runs on the processor: slower, with smaller pictures and lighter splats. No Rust and no
-3DGS background needed.
+An NVIDIA GPU (8 GB or more) works best. Without one, everything runs on the processor: slower, with
+smaller pictures and lighter splats. No Rust and no 3DGS background needed.
 
 | | Trainers | Also needs |
 |---|---|---|
@@ -28,12 +44,9 @@ everything runs on the processor: slower, with smaller pictures and lighter spla
    **Sensorloom Studio** to the app menu (and `loom`, `loom-studio` to `~/.local/bin`). Add
    setup options after `-s --`, e.g. `| bash -s -- -- --rig` for sensor rigs.
 
-   On **Windows**, download and run `sensorloom-<version>-windows-x86_64-setup.exe` from the
-   [Releases](https://github.com/inruth/SensorLoom/releases) page. It needs no administrator rights,
-   keeps everything it downloads in its own folder, and is removed under Settings > Apps (which asks
-   before deleting your recordings and results). It is not signed, so Windows may warn about an unknown
-   publisher: *More info* > *Run anyway*. Or in PowerShell (into `%USERPROFILE%\sensorloom`; also gets COLMAP and ffmpeg, no
-   administrator rights needed):
+   On **Windows**, run the setup `.exe` from [Download](#download). It needs no administrator rights,
+   keeps everything it downloads in its own folder, and asks before deleting your recordings and results
+   when you remove it. Or in PowerShell (into `%USERPROFILE%\sensorloom`):
 
    ```powershell
    irm https://raw.githubusercontent.com/inruth/SensorLoom/main/scripts/install.ps1 | iex

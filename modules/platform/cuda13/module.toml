@@ -18,12 +18,14 @@ imports = { gs = ["torch"] }
 hint    = "NVIDIA driver, then setup.ps1."
 
 [env]
+LOOM_DEVICE     = "cuda"          # a PyTorch without CUDA is an error, not a very slow run
 CUDA_HOME       = "/usr/local/cuda-13.1"
 PATH            = "${CUDA_HOME}/bin:${PATH}"
 LD_LIBRARY_PATH = "${CUDA_HOME}/lib64:${LD_LIBRARY_PATH}"
 THREEDGRUT_DIR  = "${HOME}/src/3dgrut"
 
 [env_windows]            # instead of [env] on Windows; the CUDA installer sets CUDA_PATH
+LOOM_DEVICE = "cuda"
 CUDA_HOME = "${CUDA_PATH}"
 PATH      = "${CUDA_PATH}/bin;${PATH}"
 

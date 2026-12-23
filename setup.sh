@@ -22,7 +22,7 @@ ROOT="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 
 # Versions tested together (CUDA 13, RTX 40-series)
 TORCH="torch==2.14.1 torchvision==0.29.1"
-TORCH_INDEX="https://download.pytorch.org/whl/cu130"
+TORCH_BUILD=cu130
 GS_PACKAGES="gsplat==1.5.3 torchmetrics==1.8.2 pycolmap numpy scipy opencv-python pillow plyfile tqdm joblib ninja setuptools wheel"
 RIG_PACKAGES="rosbags==0.11.11 rko-lio==0.4.3 kiss-icp==1.3.0 av==19.1.0 numpy scipy opencv-python-headless pillow"
 GRUT_REPO="https://github.com/nv-tlabs/3dgrut.git"
@@ -64,7 +64,7 @@ if [ "$cpu" = 1 ]; then
   [ "$do_grut" = 0 ] || fail "--3dgut needs an NVIDIA GPU"
   # with a GPU here, --cpu is a choice the runner has to know about
   ! nvidia-smi >/dev/null 2>&1 || local_lines+=("[defaults]" 'platform = "cpu"')
-  TORCH_INDEX="https://download.pytorch.org/whl/cpu"
+  TORCH_BUILD=cpu
 else
 gpu="$(nvidia-smi --query-gpu=name,compute_cap --format=csv,noheader | head -1)"
 arch="$(echo "$gpu" | awk -F', ' '{print $NF}')"
@@ -101,7 +101,8 @@ fi
 gs="$venvs/3dgs"
 step "gs venv: $gs"
 [ -x "$gs/bin/python" ] || uv venv --python 3.12 "$gs"
-uv pip install --python "$gs/bin/python" $TORCH --index-url "$TORCH_INDEX"
+# with its build (+cpu, +cu130): else the other one counts as installed, e.g. after a GPU was added
+uv pip install --python "$gs/bin/python" $(printf "%s+$TORCH_BUILD " $TORCH) --index-url "https://download.pytorch.org/whl/$TORCH_BUILD"
 uv pip install --python "$gs/bin/python" $GS_PACKAGES
 if [ "$cpu" = 0 ]; then
   step "Building the Inria rasterizers from vendor/ for sm_$arch (a few minutes)"
