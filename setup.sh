@@ -15,6 +15,8 @@
 #
 # Options: --venvs DIR (default ~/venvs), --3dgrut-dir DIR (default ~/src/3dgrut),
 #          --cuda DIR (default /usr/local/cuda-13.1, else the newest /usr/local/cuda-13.*)
+#          --desktop / --no-desktop: add Sensorloom Studio to the app menu and the Desktop, or do not
+#          (without either, it asks at the end when run in a terminal)
 # Safe to rerun: existing venvs are reused and only missing packages are installed.
 # Non-default paths are written to config/local.toml (created if missing, never overwritten).
 set -euo pipefail
@@ -29,7 +31,7 @@ GRUT_REPO="https://github.com/nv-tlabs/3dgrut.git"
 GRUT_COMMIT="dfd3d54"
 
 venvs="$HOME/venvs"; grut_dir="$HOME/src/3dgrut"; cuda=""
-do_grut=0; do_ros=0; do_rig=0; cpu=0
+do_grut=0; do_ros=0; do_rig=0; cpu=0; icon=ask
 setup_args=("$@")
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -41,7 +43,9 @@ while [ $# -gt 0 ]; do
     --venvs) venvs="$2"; shift ;;
     --3dgrut-dir) grut_dir="$2"; shift ;;
     --cuda) cuda="$2"; shift ;;
-    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+    --desktop) icon=yes ;;
+    --no-desktop) icon=no ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -180,9 +184,36 @@ fi
 
 step "Checking every module (bin/loom doctor)"
 "$ROOT/bin/loom" doctor || true
+
+# ---- Sensorloom Studio in the app menu and on the Desktop
+launch="$ROOT/app/desktop/loom-studio-launch"
+entry="${XDG_DATA_HOME:-$HOME/.local/share}/applications/loom-studio.desktop"
+if [ "$icon" = ask ]; then
+  icon=no
+  if grep -qsF "Exec=\"$launch\"" "$entry"; then
+    printf '\nSensorloom Studio is in the app menu.\n'
+  elif [ -t 0 ] && [ -t 1 ] && [ -z "${LOOM_INSTALLER:-}" ]; then   # scripts/install.sh adds it itself
+    q="Add Sensorloom Studio to the app menu and the Desktop?"
+    [ ! -e "$entry" ] || q="The Sensorloom Studio icon opens another folder. Make it open this one?"
+    [ -x "$ROOT/bin/loom-studio" ] || q="$q (builds the app first, a few minutes the first time)"
+    printf '\n'
+    read -r -p "$q [Y/n] " answer || answer=n
+    case "$answer" in ""|[Yy]*) icon=yes ;; esac
+  fi
+fi
+start="cd app && cargo build --release && ./target/release/loom-studio"
+[ ! -x "$ROOT/bin/loom-studio" ] || start="bin/loom-studio"
+if [ "$icon" = yes ]; then
+  step "Adding Sensorloom Studio to the app menu and the Desktop"
+  if PATH="$HOME/.cargo/bin:$PATH" "$ROOT/app/desktop/install.sh"; then
+    start="Sensorloom Studio in the app menu"
+  else
+    echo "The icon was not added (see above); everything else is set up. Try again with: app/desktop/install.sh"
+  fi
+fi
 cat <<EOF
 
 Done. Steps marked MISSING above list what they still need.
-Start the app:   cd app && cargo build --release && ./target/release/loom-studio
+Start the app:   $start
 or the runner:   bin/loom pipeline pipelines/video_to_splat.toml --input video=<your video>
 EOF

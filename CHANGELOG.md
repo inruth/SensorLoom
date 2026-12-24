@@ -15,6 +15,8 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
   CUDA version" on anything but 13.0), picks a GCC that can build it, and leaves out Kaolin, which only 3dgrut's own
   demo viewer needs.
 - `./setup.sh --cuda DIR` with a toolkit that is not CUDA 13 says so at once, instead of failing later.
+- `./setup.sh` asks at the end whether to add Sensorloom Studio to the app menu and the Desktop (`--desktop` and
+  `--no-desktop` answer beforehand).
 
 ## 0.11.0 (2026-12-23)
 

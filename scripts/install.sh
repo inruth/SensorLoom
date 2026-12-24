@@ -118,7 +118,7 @@ if [ "$do_setup" = 1 ]; then
   fi
   export PATH="$HOME/.local/bin:$PATH"
   say "Setting up the Python environments: ./setup.sh ${setup_opts[*]:-}"
-  (cd "$dir" && ./setup.sh "${setup_opts[@]}") || echo "setup.sh did not finish: run it again in $dir (the app's Setup tab says what is missing)"
+  (cd "$dir" && LOOM_INSTALLER=1 ./setup.sh "${setup_opts[@]}") || echo "setup.sh did not finish: run it again in $dir (the app's Setup tab says what is missing)"
 fi
 
 # ---- launchers (first install)

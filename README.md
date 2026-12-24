@@ -98,7 +98,8 @@ bin/loom doctor        # what each step needs and whether this machine has it
 
 `setup.sh` also builds the runner that `bin/loom` calls (`loom-cli`, Rust); if Rust is not
 installed it installs it for your user with rustup (a C compiler is needed: `build-essential`).
-The release bundle ships the runner prebuilt, so there it skips this. `setup.sh` is safe to rerun. Other locations: `--venvs DIR`, `--3dgrut-dir DIR`, `--cuda DIR`;
+The release bundle ships the runner prebuilt, so there it skips this. At the end
+it asks whether to add Sensorloom Studio to the app menu and the Desktop (`--desktop` / `--no-desktop` answers beforehand). `setup.sh` is safe to rerun. Other locations: `--venvs DIR`, `--3dgrut-dir DIR`, `--cuda DIR`;
 it writes them to `config/local.toml` (git-ignored; see `config/local.example.toml`). The app's
 **Setup** tab shows the same check as `bin/loom doctor`, with the fix for anything missing.
 
