@@ -55,6 +55,9 @@ GPUs and adds `sensorloom-<version>-windows-x86_64.zip` with `app/release.ps1`. 
 tag (git-ignored files such as `local/` and `config/local.toml` are never in it) plus the stripped
 binaries in `bin/`, `VERSION` (commit, build date, glibc, rustc) and `RELEASE.txt`.
 
+For a trial before tagging, start the same workflow by hand (GitHub: Actions > Release > Run workflow, pick the
+branch): it builds and tests the bundles and publishes nothing.
+
 `app/release.sh` also runs locally: `--tag` creates the tag, `--no-test` skips the tests,
 `--allow-dirty` makes a trial build (marked `-dirty`, never tagged). A local build needs this
 machine's glibc or newer, so publish the CI one. `.github/workflows/ci.yml` builds and tests every

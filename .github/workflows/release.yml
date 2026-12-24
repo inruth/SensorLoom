@@ -3,13 +3,15 @@
 # NVIDIA GPUs), and publishes both as a GitHub Release with their .sha256. Then only the
 # newest KEEP_RELEASES app releases (vX.Y.Z) are kept; older ones are deleted, their git tags stay.
 # Other releases (sample-*, used by scripts/get-sample.sh) are never touched.
+# Started by hand on a branch it builds and tests the same bundles without publishing: a trial
+# before tagging. Pushes to a branch do not start it (ci.yml checks those).
 #   git tag -a v0.10.0 -m "Sensorloom Studio 0.10.0" && git push origin v0.10.0
 name: Release
 
 on:
   push:
     tags: ["v*"]             # vX.Y.Z-rcN is published as a pre-release: nobody is updated to it
-    branches: [dev]   # builds everything, publishes nothing
+  workflow_dispatch:         # started by hand (Actions > Release > Run workflow): builds everything, publishes nothing
 
 env:
   KEEP_RELEASES: 3
@@ -127,7 +129,7 @@ jobs:
 
   publish:
     needs: [build, ubuntu, windows]
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write
