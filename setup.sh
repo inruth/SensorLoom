@@ -119,7 +119,23 @@ if [ "$do_grut" = 1 ]; then
     git clone "$GRUT_REPO" "$grut_dir"
     git -C "$grut_dir" checkout -q "$GRUT_COMMIT"
   fi
-  (cd "$grut_dir" && ./install_env_uv.sh)
+  # its installer takes 13.0 only, though any 13.x toolkit works with the cu130 torch it installs
+  sed -i 's/^\( *\)13\.0\.2 | 13\.0 | 13)/\113 | 13.*)/' "$grut_dir/scripts/cuda_helper.sh"
+  # Kaolin does not build with CUDA 13 on every system, and only 3dgrut's own demo viewer needs it
+  sed -i -e '/^# Step 7: Build Kaolin/,/^# Step 8:/d' -e '/import kaolin/d' "$grut_dir/install_env_uv.sh"
+  # tiny-cuda-nn does not compile with GCC 15 or newer
+  grut_cc="${CC:-gcc}"; grut_cxx="${CXX:-g++}"
+  if [ "$("$grut_cc" -dumpversion | cut -d. -f1)" -ge 15 ]; then
+    grut_cc=""
+    for v in 14 13 12 11; do
+      if command -v "gcc-$v" >/dev/null && command -v "g++-$v" >/dev/null; then
+        grut_cc="$(command -v "gcc-$v")"; grut_cxx="$(command -v "g++-$v")"; break
+      fi
+    done
+    [ -n "$grut_cc" ] || fail "3DGUT needs GCC 14 or older: sudo apt install gcc-13 g++-13, then run this again"
+  fi
+  echo "compiler: $grut_cc"
+  (cd "$grut_dir" && CC="$grut_cc" CXX="$grut_cxx" ./install_env_uv.sh)
   [ "$grut_dir" = "$HOME/src/3dgrut" ] || local_lines+=("[env]" "THREEDGRUT_DIR = \"$grut_dir\"")
 fi
 

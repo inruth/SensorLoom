@@ -3,6 +3,12 @@
 Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on the
 [Releases](https://github.com/inruth/sensorloom/releases) page.
 
+## Unreleased
+
+- `./setup.sh --3dgut` accepts any CUDA 13.x toolkit (tested with 13.1; it stopped with "Unsupported
+  CUDA version" on anything but 13.0), picks a GCC that can build it, and leaves out Kaolin, which only 3dgrut's own
+  demo viewer needs.
+
 ## 0.11.0 (2026-12-23)
 
 First version for Windows, tried with an NVIDIA GPU (8 GB) and without one.
