@@ -114,6 +114,13 @@ command line, which `bin/loom` runs). The GitHub Releases have it prebuilt: down
 `./setup.sh`, then `bin/loom-studio`. From source: `cd app && cargo build --release &&
 ./target/release/loom-studio`. See `app/README.md`.
 
+When a run fails, **Runs** says what went wrong and what to try. **Try again** continues from the step that
+failed. **Send report** shows the report (the step, its error lines, your system and graphics card), lets you
+change it, and opens GitHub in your browser with it filled in; it is public once you submit it there.
+Sensorloom sends nothing by itself. Paths and the names of recordings, runs and users are taken out where it
+finds them, so read the report before you submit it. The code in the title (`SL-…`) is the same for the same
+problem: **Was it reported before?** looks for it. If the app itself crashes, it offers the same at its next start.
+
 ## Sample results
 
 The sample (`scripts/get-sample.sh`) trained with each trainer through `colmap_to_splat` with

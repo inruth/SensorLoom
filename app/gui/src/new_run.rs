@@ -268,7 +268,7 @@ impl NewRun {
                             let t = loom_core::runs::tail(log, 2000);
                             sh.error(format!("run {name} did not start: {}", t.lines().last().unwrap_or("").trim()))
                         }
-                        _ => sh.error(format!("run {name} failed (exit {code}), see its log")),
+                        _ => sh.error(format!("run {name} failed: Runs shows why")),
                     }
                     self.children.remove(i);
                 }

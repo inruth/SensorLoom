@@ -5,6 +5,12 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
 
 ## Unreleased
 
+- **A failed run says why in plain words**: Runs shows what went wrong, what to try, and **Try again**, which
+  keeps the finished steps. It knows the common problems (memory, full disk, graphics driver, missing parts,
+  pictures that cannot be lined up, damaged recordings, downloads).
+- **Send report** on a failed run, and after the app itself crashed: shows the whole report first, then opens
+  GitHub with it filled in. The app sends nothing by itself. Paths and the names of recordings, runs and users are
+  taken out; every report has a code, so that the same problem can be found again.
 - `./setup.sh --3dgut` accepts any CUDA 13.x toolkit (tested with 13.1; it stopped with "Unsupported
   CUDA version" on anything but 13.0), picks a GCC that can build it, and leaves out Kaolin, which only 3dgrut's own
   demo viewer needs.

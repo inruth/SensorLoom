@@ -38,5 +38,5 @@ body:
   - type: input
     id: os
     attributes:
-      label: Linux distribution
-      placeholder: Ubuntu 24.04
+      label: System
+      placeholder: Ubuntu 24.04, Windows 11

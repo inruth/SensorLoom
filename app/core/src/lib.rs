@@ -13,6 +13,7 @@ pub mod machine;
 pub mod manifest;
 pub mod params;
 pub mod plan;
+pub mod problem;
 pub mod runs;
 pub mod sensors;
 pub mod share;

@@ -4,6 +4,7 @@ use crate::{rel, Shared};
 use eframe::egui::{self, RichText};
 use indexmap::IndexMap;
 use loom_core::plan::Request;
+use loom_core::problem::{self, Problem};
 use loom_core::runs::{self, RunDetail, RunSummary};
 use serde_json::Value as J;
 use std::path::{Path, PathBuf};
@@ -15,6 +16,8 @@ pub struct RunsView {
     selected: Option<PathBuf>,
     detail: Option<RunDetail>,
     last_detail: Option<Instant>,
+    /// why the selected run failed, if it did; read again with the detail
+    problem: Option<Problem>,
     /// "node/entry" or "runner"
     log_sel: Option<String>,
     /// follow the running node until the user picks a log
@@ -46,6 +49,7 @@ impl Default for RunsView {
             selected: None,
             detail: None,
             last_detail: None,
+            problem: None,
             log_sel: None,
             log_auto: true,
             log_text: String::new(),
@@ -232,6 +236,7 @@ impl RunsView {
     pub fn select(&mut self, dir: PathBuf) {
         self.selected = Some(dir);
         self.detail = None;
+        self.problem = None;
         self.last_detail = None;
         self.last_list = None;
         self.log_sel = None;
@@ -254,7 +259,7 @@ impl RunsView {
         self.last_compare = None;
     }
 
-    fn refresh(&mut self, root: &Path) {
+    fn refresh(&mut self, root: &Path, mods: &loom_core::Modules) {
         let every = if self.live() { LIVE } else { IDLE };
         if due(&self.last_list, every.max(Duration::from_secs(1))) {
             self.runs = runs::list(root);
@@ -267,10 +272,16 @@ impl RunsView {
             self.detail = self.selected.as_ref().and_then(|d| runs::detail(d));
             self.last_detail = Some(Instant::now());
             self.splats_dirty = true;
-            // default log: the running node, else the last node that ran
+            self.problem = self.detail.as_ref().and_then(|d| problem::explain(mods, d));
+            // default log: the running node, else the one that failed, else the last node that ran
             if self.log_sel.is_none() || self.log_auto {
                 if let Some(d) = &self.detail {
-                    let pick = d.nodes.iter().find(|(n, _)| s(n, "state") == "running").or_else(|| d.nodes.iter().rev().find(|(_, st)| st.is_some()));
+                    let pick = d
+                        .nodes
+                        .iter()
+                        .find(|(n, _)| s(n, "state") == "running")
+                        .or_else(|| d.nodes.iter().find(|(n, _)| s(n, "state") == "failed"))
+                        .or_else(|| d.nodes.iter().rev().find(|(_, st)| st.is_some()));
                     let new = pick.map(|(n, _)| format!("{}/{}", s(n, "out"), s(n, "entry")));
                     if new != self.log_sel {
                         self.log_sel = new;
@@ -311,7 +322,7 @@ impl RunsView {
 
     /// Returns a request when the user wants to load a run's settings into the New run form.
     pub fn ui(&mut self, root_ui: &mut egui::Ui, sh: &mut Shared) -> Option<Request> {
-        self.refresh(&sh.root.clone());
+        self.refresh(&sh.root, &sh.mods);
         let mut load = None;
         egui::Panel::left("runlist").resizable(true).default_size(330.0).show(root_ui, |ui| {
             ui.horizontal(|ui| {
@@ -510,6 +521,55 @@ impl RunsView {
         });
     }
 
+    /// Run again from `node` in the same run folder.
+    fn resume(&mut self, sh: &mut Shared, d: &RunDetail, node: &str) {
+        let name = s(&d.record, "name");
+        let mut req = request_from_record(&sh.root, &d.record, true);
+        req.from = Some(node.to_string());
+        match crate::new_run::spawn_runner(&sh.root, &req, &d.dir) {
+            Ok(child) => {
+                sh.note(format!("resuming {name} from {node}"));
+                self.started.push((name.to_string(), child, d.dir.join("runner.log")));
+                self.last_detail = None;
+                self.problem = None;
+                self.log_sel = None;
+                self.log_auto = true;
+            }
+            Err(e) => sh.error(e),
+        }
+    }
+
+    /// What went wrong, what to try, and the buttons for it.
+    fn problem_ui(&mut self, ui: &mut egui::Ui, sh: &mut Shared, d: &RunDetail, p: &Problem) {
+        egui::Frame::group(ui.style()).stroke(egui::Stroke::new(1.0, style::state_color(&d.state))).show(ui, |ui| {
+            // what is in view: a long row above can make the panel wider than the window
+            let seen = ui.clip_rect().right() - ui.cursor().left() - 14.0;
+            ui.set_width(ui.available_width().min(seen).max(200.0));
+            ui.label(RichText::new(&p.title).size(17.0).strong());
+            ui.label(&p.why);
+            if !p.error.is_empty() {
+                let short: String = p.error.chars().take(300).collect();
+                ui.label(RichText::new(short).monospace().color(GRAY)).on_hover_text("The program's own message; the full log is below");
+            }
+            for f in &p.fixes {
+                ui.label(format!("  •  {f}"));
+            }
+            ui.horizontal(|ui| {
+                if let Some(n) = &p.node {
+                    if ui.button("↻ Try again").on_hover_text(format!("Continues this run from {n}; the finished steps are kept")).clicked() {
+                        self.resume(sh, d, n);
+                    }
+                }
+                if p.setup && ui.button("Open Setup").clicked() {
+                    sh.want_setup = true;
+                }
+                if ui.button("Send report…").on_hover_text("Shows you the report first").clicked() {
+                    sh.report = Some(crate::report::Dialog::for_problem(p));
+                }
+            });
+        });
+    }
+
     fn detail_ui(&mut self, ui: &mut egui::Ui, sh: &mut Shared, d: &RunDetail) -> Option<Request> {
         let rec = &d.record;
         let mut load = None;
@@ -611,18 +671,7 @@ impl RunsView {
                             continue;
                         }
                         if ui.button(format!("{}  ({st})", s(n, "id"))).clicked() {
-                            let mut req = request_from_record(&sh.root, rec, true);
-                            req.from = Some(s(n, "id").to_string());
-                            match crate::new_run::spawn_runner(&sh.root, &req, &d.dir) {
-                                Ok(child) => {
-                                    sh.note(format!("resuming {} from {}", s(rec, "name"), s(n, "id")));
-                                    self.started.push((s(rec, "name").to_string(), child, d.dir.join("runner.log")));
-                                    self.last_detail = None;
-                                    self.log_sel = None;
-                                    self.log_auto = true;
-                                }
-                                Err(e) => sh.error(e),
-                            }
+                            self.resume(sh, d, s(n, "id"));
                             ui.close();
                         }
                     }
@@ -637,6 +686,14 @@ impl RunsView {
                 let _ = loom_core::sys::open(&d.dir);
             }
         });
+
+        if let Some(p) = self.problem.clone() {
+            ui.add_space(4.0);
+            self.problem_ui(ui, sh, d, &p);
+            if sh.report.is_none() && std::env::var_os("LOOM_STUDIO_REPORT").is_some() {
+                sh.report = Some(crate::report::Dialog::for_problem(&p));
+            }
+        }
 
         // the splats this run made (trainer and cleanup outputs of type splat_ply), newest step last;
         // looked up again only when the detail was re-read

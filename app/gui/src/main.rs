@@ -5,6 +5,7 @@
 //!   optional nodes and param overrides; the plan is resolved live (same code as the runner).
 //! - Runs: every run in data/out with live stage/progress/metrics per node, logs, stop,
 //!   resume from a node, load settings back into the form.
+//! - A run that failed says why in plain words and offers a report of it (report.rs).
 //! - Modules: browse categories, entries, params and the profile overrides that touch them.
 //!
 //! Runs are executed by `loom-cli` started as a detached process, so closing this window never
@@ -14,6 +15,7 @@
 mod modules_view;
 mod new_run;
 mod pick;
+mod report;
 mod rigs_view;
 mod runs_view;
 mod setup_view;
@@ -26,6 +28,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 fn main() -> eframe::Result {
+    report::catch_crashes();
     // loom-studio [--compare RUN_DIR...]: open Runs > Compare with these runs ticked
     let args: Vec<String> = std::env::args().skip(1).collect();
     let compare: Vec<PathBuf> = match args.first().map(String::as_str) {
@@ -116,6 +119,10 @@ pub struct Shared {
     pub run_on: Option<String>,
     /// machine check (Setup tab), run in the background at startup
     pub doctor: setup_view::Doctor,
+    /// the Send report window, while open
+    pub report: Option<report::Dialog>,
+    /// a view asks for the Setup tab
+    pub want_setup: bool,
     /// one-line feedback shown in the top bar
     pub message: Option<(String, bool)>,
 }
@@ -167,6 +174,8 @@ struct Studio {
     frames: u32,
     /// the first finished check may open Setup (once, only for a fresh repo)
     setup_shown: bool,
+    /// the last start crashed (until reported or dismissed)
+    crash: Option<report::Crash>,
 }
 
 impl Studio {
@@ -177,6 +186,7 @@ impl Studio {
     /// (LOOM_STUDIO_RIG_TEST: then save and test; LOOM_STUDIO_RIG_SHOW=<rig_check run>: show that test;
     /// LOOM_STUDIO_RIG_OPEN=guide,model: with the position guide / the sensor model form open;
     /// LOOM_STUDIO_RIG_SCROLL=<points>: scrolled down)
+    /// LOOM_STUDIO_REPORT=1 opens Send report for the run shown, LOOM_STUDIO_CRASH=1 crashes the app
     /// (docs and checks without a desktop screenshot tool).
     fn screenshot(&mut self, ctx: &eframe::egui::Context) {
         use eframe::egui;
@@ -209,7 +219,7 @@ impl Studio {
             let gpu = Arc::new(Mutex::new(None));
             let g = gpu.clone();
             std::thread::spawn(move || *g.lock().unwrap() = Some(util::gpu_query()));
-            Shared { root, mods, load_error, gpu, run_on: load_run_on(), doctor: Default::default(), message: None }
+            Shared { root, mods, load_error, gpu, run_on: load_run_on(), doctor: Default::default(), report: None, want_setup: false, message: None }
         });
         let mut s = Studio {
             new_run: new_run::NewRun::default(),
@@ -219,6 +229,7 @@ impl Studio {
             updater: None,
             frames: 0,
             setup_shown: false,
+            crash: report::Crash::load(),
             tab: Tab::NewRun,
             shared,
         };
@@ -257,6 +268,7 @@ impl eframe::App for Studio {
             });
             return;
         };
+        assert!(std::env::var_os("LOOM_STUDIO_CRASH").is_none(), "crash asked for with LOOM_STUDIO_CRASH");
         let mut reload = false;
         egui::Panel::top("top").show(ui, |ui| {
             let sh = self.shared.as_mut().unwrap();
@@ -320,6 +332,9 @@ impl eframe::App for Studio {
             if let Some(e) = &sh.load_error {
                 ui.colored_label(style::RED, format!("Module tree error: {e}"));
             }
+            if self.crash.as_ref().is_some_and(|c| !c.ui(ui, sh)) {
+                self.crash = None;
+            }
         });
         if reload {
             self.reload();
@@ -366,6 +381,14 @@ impl eframe::App for Studio {
         if let Some(bag) = self.new_run.want_add_rig.take() {
             self.rigs.open_wizard_for(&bag);
             self.tab = Tab::Rigs;
+        }
+        if std::mem::take(&mut sh.want_setup) {
+            self.tab = Tab::Setup;
+        }
+        if let Some(mut r) = sh.report.take() {
+            if r.ui(ui.ctx(), sh) {
+                sh.report = Some(r);
+            }
         }
         for (name, child, log) in self.runs.started.drain(..) {
             self.new_run.adopt(name, child, log);
