@@ -8,6 +8,7 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
 - `./setup.sh --3dgut` accepts any CUDA 13.x toolkit (tested with 13.1; it stopped with "Unsupported
   CUDA version" on anything but 13.0), picks a GCC that can build it, and leaves out Kaolin, which only 3dgrut's own
   demo viewer needs.
+- `./setup.sh --cuda DIR` with a toolkit that is not CUDA 13 says so at once, instead of failing later.
 
 ## 0.11.0 (2026-12-23)
 

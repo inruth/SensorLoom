@@ -75,6 +75,8 @@ if [ -z "$cuda" ]; then
 fi
 [ -n "$cuda" ] && [ -x "$cuda/bin/nvcc" ] || fail "CUDA 13 toolkit not found (looked for /usr/local/cuda-13.*). Install it from NVIDIA, or pass --cuda DIR."
 "$cuda/bin/nvcc" --version | tail -1
+cuda_release="$("$cuda/bin/nvcc" --version | sed -n 's/.*release \([0-9.]*\).*/\1/p')"
+[ "${cuda_release%%.*}" = 13 ] || fail "needs CUDA 13 (any 13.x), but $cuda is CUDA ${cuda_release:-of an unknown version}. Install a CUDA 13 toolkit from NVIDIA (it can sit next to this one), or pass its folder with --cuda DIR."
 [ "$cuda" = /usr/local/cuda-13.1 ] || local_lines+=("[env]" "CUDA_HOME = \"$cuda\"")
 fi
 command -v uv >/dev/null || fail "uv not found. Install it (https://docs.astral.sh/uv/), e.g.: curl -LsSf https://astral.sh/uv/install.sh | sh"
