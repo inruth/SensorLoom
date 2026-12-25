@@ -113,6 +113,7 @@ pub fn prepare_entry(
         bail_cfg!("{mid}:{entry_name}: {} not found", script.display());
     }
     let Some(rt) = ctx.runtimes.get(&entry.runtime) else { bail_cfg!("{mid}: unknown runtime '{}'", entry.runtime) };
+    rt.add_tools(&mut env);
     let launch = |p: &Path| -> Result<Launch> {
         let (program, args) = if p.extension().is_some_and(|e| e == "py") {
             (rt.python.clone(), vec!["-u".to_string(), s(p)])

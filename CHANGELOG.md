@@ -13,6 +13,9 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
 - The mapping step shows its progress (pictures placed). COLMAP's "Linear solver failure" and "Matrix not positive
   definite" warnings, which are normal and looked like an error, are summed up in one line.
 - A retry that fails for another reason is no longer reported as out of memory.
+- Fixed gsplat training stopping with "Ninja is required" (or "cannot import name 'csrc'") on computers without a
+  system-wide ninja: the one `./setup.sh` installs is now found. Setup also compiles gsplat's CUDA code right away,
+  so the first training starts sooner and a problem shows during setup.
 - Fixed `--fresh`, and with it "Run every step again" in the app: the run did not start.
 - **A failed run says why in plain words**: Runs shows what went wrong, what to try, and **Try again**, which
   keeps the finished steps. It knows the common problems (memory, full disk, graphics driver, missing parts,

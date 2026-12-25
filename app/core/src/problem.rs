@@ -85,7 +85,7 @@ const RULES: &[Rule] = &[
     },
     Rule {
         kind: "package",
-        pattern: r"ModuleNotFoundError|No module named|ImportError|error while loading shared libraries|DLL load failed",
+        pattern: r"ModuleNotFoundError|No module named|ImportError|error while loading shared libraries|DLL load failed|Ninja is required to load C\+\+ extensions",
         title: "A part Sensorloom needs is missing",
         why: "The setup did not finish, or something was removed since.",
         fixes: &["Open Setup to see what is missing, and run the setup again."],
@@ -510,6 +510,7 @@ mod tests {
             ("disk", "OSError: [Errno 28] No space left on device: '/x/y'"),
             ("gpu", "RuntimeError: No CUDA GPUs are available"),
             ("package", "ModuleNotFoundError: No module named 'utils'"),
+            ("package", "RuntimeError: Ninja is required to load C++ extensions (pip install ninja to get it)"),
             ("program", "ffmpeg not found"),
             ("align", "only 2 images registered"),
             ("recording", "[mov,mp4] moov atom not found\nTraceback (most recent call last):\nsubprocess.CalledProcessError: Command returned 1"),

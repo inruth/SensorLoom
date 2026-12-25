@@ -170,6 +170,7 @@ pub fn check_with_gpu(mods: &Modules, platform: &str, profile: &str, gpu: &dyn F
                     _ => lib,
                 };
                 env.insert("PYTHONPATH".into(), pp);
+                r.add_tools(&mut env);
                 let mut args = vec!["-c".to_string(), PROBE.to_string()];
                 args.extend(names.iter().cloned());
                 let out = r.command(&r.python, &args).env_clear().envs(&env).stdin(Stdio::null()).stderr(Stdio::null()).output();

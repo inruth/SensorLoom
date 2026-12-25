@@ -117,6 +117,10 @@ if [ "$cpu" = 0 ]; then
   sub="$ROOT/vendor/gaussian-splatting/submodules"
   uv pip install --python "$gs/bin/python" --no-build-isolation \
     "$sub/diff-gaussian-rasterization" "$sub/simple-knn" "$sub/fused-ssim"
+  # gsplat compiles its CUDA code on first use: do it now, so that a problem shows here and not in a run
+  step "Compiling gsplat's CUDA code (a few minutes the first time)"
+  PATH="$PATH:$gs/bin" "$gs/bin/python" -c 'from gsplat.cuda._backend import _C; assert _C, "no CUDA toolkit found"' \
+    || fail "gsplat's CUDA code did not compile (see above)"
 fi
 [ "$gs" = "$HOME/venvs/3dgs" ] || local_lines+=("[runtimes.gs]" "python = \"$gs/bin/python\"")
 

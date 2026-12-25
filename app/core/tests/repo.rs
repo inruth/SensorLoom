@@ -50,6 +50,8 @@ fn auto_profile_and_precedence() {
     assert_eq!(train.env["LOOM_P_DATA_DEVICE"], "cpu"); // rtx4060 override
     assert_eq!(train.env["LOOM_P_MAX_WIDTH"], "960");
     assert_eq!(std::env::split_paths(&train.env["PYTHONPATH"]).next().unwrap(), root().join("lib"));
+    let gs = std::path::Path::new(&p.ctx.runtimes["gs"].python).parent().unwrap();
+    assert!(std::env::split_paths(&train.env["PATH"]).any(|d| d == gs), "the gs venv's programs are on PATH");
 }
 
 #[test]
@@ -207,6 +209,20 @@ runtime = "system"
     let rep = loom_core::doctor::check_with_gpu(&mods, "cuda13", "auto", &|| "NVIDIA GeForce RTX 4060 Laptop GPU".into()).unwrap();
     assert_eq!(rep.profile.as_deref(), Some("profiles.rtx4060"));
     std::fs::remove_dir_all(&t).unwrap();
+}
+
+#[test]
+fn a_runtimes_own_programs_are_on_path() {
+    // ninja is installed in the gs venv, and often nowhere else
+    let rt = |p: &str| loom_core::context::Runtime { python: p.into(), activate: None, source: vec![] };
+    let root = if cfg!(windows) { "C:\\" } else { "/" };
+    let dir = |d: &str| std::path::Path::new(root).join(d);
+    let mut env = indexmap::IndexMap::from([("PATH".to_string(), dir("sys").to_string_lossy().into_owned())]);
+    let gs = rt(&dir("venv").join("python").to_string_lossy());
+    gs.add_tools(&mut env);
+    gs.add_tools(&mut env); // once only
+    rt("python3").add_tools(&mut env); // found on PATH already
+    assert_eq!(std::env::split_paths(&env["PATH"]).collect::<Vec<_>>(), [dir("sys"), dir("venv")]);
 }
 
 #[test]

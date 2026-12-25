@@ -19,6 +19,21 @@ impl Runtime {
         self.source.iter().chain(&self.activate)
     }
 
+    /// Puts the programs installed next to this runtime's Python on PATH (ninja, which gsplat compiles
+    /// its CUDA code with), after everything already there.
+    pub fn add_tools(&self, env: &mut IndexMap<String, String>) {
+        let Some(bin) = std::path::Path::new(&self.python).parent().filter(|d| d.is_absolute()) else { return };
+        let path = env.get("PATH").cloned().unwrap_or_default();
+        let mut dirs: Vec<_> = std::env::split_paths(&path).filter(|d| !d.as_os_str().is_empty()).collect();
+        if dirs.iter().any(|d| d == bin) {
+            return;
+        }
+        dirs.push(bin.to_path_buf());
+        if let Ok(p) = std::env::join_paths(dirs) {
+            env.insert("PATH".into(), p.to_string_lossy().into_owned());
+        }
+    }
+
     /// The shell command line that runs `program args`; also what a plan shows.
     pub fn shell_line(&self, program: &str, args: &[String]) -> String {
         let mut line: String = self.sourced().map(|x| format!("source {}; ", shlex_quote(x))).collect();
