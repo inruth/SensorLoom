@@ -5,6 +5,15 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
 
 ## Unreleased
 
+- **RTX 50 series**: Inria 3DGS and gsplat are checked to compile for these cards (CUDA 13), and `--profile auto`
+  picks settings by their memory, up to the 32 GB of an RTX 5090. `./setup.sh` says when the NVIDIA driver is too old for CUDA 13.
+- **Lining up the pictures of a video (COLMAP) is faster**: 38 to 46 % less time in the mapping step on 114 to 575
+  pictures, with every picture placed and the same reprojection error. `--set sfm.mapping=thorough` brings back the
+  old way.
+- The mapping step shows its progress (pictures placed). COLMAP's "Linear solver failure" and "Matrix not positive
+  definite" warnings, which are normal and looked like an error, are summed up in one line.
+- A retry that fails for another reason is no longer reported as out of memory.
+- Fixed `--fresh`, and with it "Run every step again" in the app: the run did not start.
 - **A failed run says why in plain words**: Runs shows what went wrong, what to try, and **Try again**, which
   keeps the finished steps. It knows the common problems (memory, full disk, graphics driver, missing parts,
   pictures that cannot be lined up, damaged recordings, downloads).

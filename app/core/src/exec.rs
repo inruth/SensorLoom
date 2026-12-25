@@ -385,6 +385,7 @@ pub fn execute(job: &Job, cancel: &AtomicBool, echo: bool) -> std::result::Resul
         }
         st.update(false, &[("stage", J::Null), ("progress", J::Null), ("memory", J::Object(mem.clone()))]);
         let since = chrono::Local::now().timestamp() - 1;
+        let before = std::fs::metadata(&log_path).map_or(0, |m| m.len() as usize);
         let a = match run_process(job, &env, out, &mut log, &mut st, cancel, echo) {
             Ok(a) => a,
             Err(e) => break Err(e),
@@ -402,7 +403,7 @@ pub fn execute(job: &Job, cancel: &AtomicBool, echo: bool) -> std::result::Resul
             attempts.push(J::Object(rec));
             break Ok(a);
         }
-        let tail = std::fs::read_to_string(&log_path).map(|t| t[t.len().saturating_sub(20000)..].to_string()).unwrap_or_default();
+        let tail = std::fs::read(&log_path).map(|t| attempt_tail(&t, before)).unwrap_or_default();
         let oom = if fitted { crate::machine::classify_failure(&tail, a.rc, since) } else { None };
         rec.insert("out_of".into(), json!(oom));
         attempts.push(J::Object(rec));
@@ -496,6 +497,12 @@ pub fn execute(job: &Job, cancel: &AtomicBool, echo: bool) -> std::result::Resul
     done.push(("state", json!("ok")));
     st.update(false, &done);
     Ok(())
+}
+
+/// The end of what one attempt wrote to the log: an earlier attempt's error is not this one's.
+fn attempt_tail(log: &[u8], start: usize) -> String {
+    let own = &log[start.min(log.len())..];
+    String::from_utf8_lossy(&own[own.len().saturating_sub(20000)..]).into_owned()
 }
 
 /// One run of the entry process; samples the process group's RAM / VRAM every 2 s.
@@ -607,5 +614,19 @@ fn read_lines(mut r: impl Read, tx: mpsc::Sender<String>) {
     }
     if !cur.is_empty() {
         let _ = tx.send(String::from_utf8_lossy(&cur).into_owned());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_retry_is_judged_by_its_own_output() {
+        let first = "torch.OutOfMemoryError: CUDA out of memory\nloom: retrying\n";
+        let log = format!("{first}KeyError: 'X'\n");
+        assert_eq!(attempt_tail(log.as_bytes(), first.len()), "KeyError: 'X'\n");
+        let long = "→".repeat(9000); // 3 bytes each: the cut falls inside one
+        assert!(attempt_tail(long.as_bytes(), 0).ends_with('→'));
     }
 }

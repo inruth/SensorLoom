@@ -60,6 +60,12 @@ type = "bool"
 default = true
 help = "GPU SIFT extraction and matching."
 
+[params.mapping]
+type    = "enum"
+choices = ["fast", "thorough"]
+default = "fast"
+help    = "fast refines the whole model less often while pictures are added: about 40% less time, same accuracy in our tests. thorough: COLMAP's own schedule."
+
 [params.min_registered]
 type = "int"
 default = 3

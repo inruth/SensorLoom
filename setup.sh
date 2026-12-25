@@ -22,7 +22,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 
-# Versions tested together (CUDA 13, RTX 40-series)
+# Versions tested together (CUDA 13; RTX 40 series, and compiled for RTX 50 series)
 TORCH="torch==2.14.1 torchvision==0.29.1"
 TORCH_BUILD=cu130
 GS_PACKAGES="gsplat==1.5.3 torchmetrics==1.8.2 pycolmap numpy scipy opencv-python pillow plyfile tqdm joblib ninja setuptools wheel"
@@ -73,6 +73,8 @@ else
 gpu="$(nvidia-smi --query-gpu=name,compute_cap --format=csv,noheader | head -1)"
 arch="$(echo "$gpu" | awk -F', ' '{print $NF}')"
 echo "GPU: $gpu"
+driver="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -1)"
+[ "${driver%%.*}" -ge 580 ] 2>/dev/null || echo "note: NVIDIA driver $driver is too old for CUDA 13: training needs 580 or newer. Update it, then restart the computer."
 if [ -z "$cuda" ]; then
   if [ -x /usr/local/cuda-13.1/bin/nvcc ]; then cuda=/usr/local/cuda-13.1
   else cuda="$(ls -d /usr/local/cuda-13.* 2>/dev/null | sort -V | tail -1 || true)"; fi

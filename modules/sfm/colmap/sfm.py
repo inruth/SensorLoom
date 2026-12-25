@@ -16,6 +16,7 @@ import sys
 import pycolmap
 from PIL import Image
 import loom
+import loom_colmap
 
 E = os.environ
 P = lambda k: E[f'LOOM_P_{k.upper()}']
@@ -31,6 +32,15 @@ COLMAP = shutil.which('colmap') or sys.exit('colmap not found')  # colmap.bat on
 def colmap(*args):
     print('$ colmap', ' '.join(args), flush=True)
     subprocess.run([COLMAP, *args], check=True)
+
+
+def mapper(*args):
+    print('$ colmap mapper', ' '.join(args), flush=True)
+    p = subprocess.Popen([COLMAP, 'mapper', *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', bufsize=1)
+    for line in loom_colmap.mapper_log(p.stdout, n_img):
+        print(line, flush=True)
+    if p.wait():
+        raise subprocess.CalledProcessError(p.returncode, [COLMAP, 'mapper'])
 
 
 for d in (WORK, DS):
@@ -97,7 +107,16 @@ else:
     colmap('exhaustive_matcher', '--database_path', DB, '--FeatureMatching.use_gpu', gpu)
 
 loom.stage('mapping')
-colmap('mapper', '--database_path', DB, '--image_path', IMG, '--output_path', os.path.join(WORK, 'sparse'), '--Mapper.ba_global_function_tolerance=0.000001')
+mapper(
+    '--database_path',
+    DB,
+    '--image_path',
+    IMG,
+    '--output_path',
+    os.path.join(WORK, 'sparse'),
+    '--Mapper.ba_global_function_tolerance=0.000001',
+    *(loom_colmap.FAST_MAPPING if P('mapping') == 'fast' else []),
+)
 
 models = []
 for p in sorted(glob.glob(os.path.join(WORK, 'sparse', '*'))):

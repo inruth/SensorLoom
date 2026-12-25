@@ -25,7 +25,7 @@ The Windows installer is not signed, so Windows may warn about an unknown publis
 
 ## Quick start
 
-An NVIDIA GPU (8 GB or more) works best. Without one, everything runs on the processor: slower, with
+An NVIDIA GPU (8 GB or more, up to the RTX 50 series) works best. Without one, everything runs on the processor: slower, with
 smaller pictures and lighter splats. No Rust and no 3DGS background needed.
 
 | | Trainers | Also needs |

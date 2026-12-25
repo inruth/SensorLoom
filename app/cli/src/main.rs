@@ -116,7 +116,7 @@ fn main() {
         "list" => cmd_list(&root),
         "show" => cmd_show(&root, Args::parse(rest, &[])),
         "run" => cmd_run(&root, Args::parse(rest, &["dry-run"])),
-        "pipeline" => cmd_pipeline(&root, Args::parse(rest, &["dry-run"]), &argv),
+        "pipeline" => cmd_pipeline(&root, Args::parse(rest, &["dry-run", "fresh"]), &argv),
         "status" => cmd_status(&root, Args::parse(rest, &[])),
         "doctor" => cmd_doctor(&root, Args::parse(rest, &["json"])),
         other => die(format!("unknown command {other:?}")),
