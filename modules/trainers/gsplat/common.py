@@ -70,8 +70,8 @@ def save_ply(path, sp):
         ],
         1,
     ).astype(np.float32)
-    el = np.empty(len(xyz), dtype=[(a, 'f4') for a in attrs])
-    el[:] = list(map(tuple, data))
+    # the same memory seen as records: a list of tuples took 2.3 kB per Gaussian, gigabytes for a large splat
+    el = np.ascontiguousarray(data).view([(a, 'f4') for a in attrs]).reshape(len(xyz))
     os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
     PlyData([PlyElement.describe(el, 'vertex')]).write(path)
 

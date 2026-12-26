@@ -22,6 +22,8 @@
 - `train.py`: `--freespace_grid` / `--freespace_weight` add the LiDAR free-space penalty (opacity of
   drawn Gaussians centred in free space; grid from `lib/loom_freespace.py`, built by
   `modules/trainers/inria3dgs/train.sh`), same as gsplat's `freespace_weight`.
+- `scene/gaussian_model.py`: `save_ply` writes the values as they are instead of through a list of tuples, which took
+  gigabytes of RAM for a large splat. The file is the same.
 
 Licence: see `gaussian-splatting/LICENSE.md` (Inria, non-commercial research use).
 It is used by `modules/trainers/inria3dgs` only.

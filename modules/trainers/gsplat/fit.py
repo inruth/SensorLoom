@@ -88,7 +88,9 @@ print(
     f'{n} images {W}x{H} -> width {w}, {dev}, {strat}{f" cap {cap:,}" if strat == "mcmc" else ""}; '
     f'estimate RAM {ram:.0f} MiB (budget {bram}), VRAM {vram:.0f} MiB (budget {bvram}); attempt {attempt}{" after " + reason if reason else ""}'
 )
-if ram > bram or vram > bvram:
+if ram <= bram and vram > bvram and strat == 'default' and limit:
+    print(f'the graphics memory holds about {limit:,} Gaussians: a detailed scene may come out with less detail', file=sys.stderr)
+elif ram > bram or vram > bvram:
     print('warning: estimate over budget even after fitting; trying anyway', file=sys.stderr)
 F.need('ram', ram)
 F.need('vram', vram)

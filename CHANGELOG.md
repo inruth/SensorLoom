@@ -41,6 +41,10 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
 - The memory a run needs on the graphics card is estimated from measured runs. It was several times too low for detailed
   scenes. New run also says when the chosen profile is made for a larger card than yours.
 - gsplat stops adding Gaussians when the graphics memory is full, instead of running out and starting again.
+- gsplat and Inria 3DGS need much less memory (RAM) to save a splat: 3.6 instead of 11.3 GB at the peak of a headset
+  recording with 3 million Gaussians. Large splats could stop a computer with 16 GB at the very end of the training.
+- gsplat starts from fewer points when a recording has more than the graphics memory, or File size, allows. Before, the limit
+  only stopped it from adding more.
 - Old runs work after the Sensorloom folder was moved: Load into New run and Try again find the recording, rig file
   and pipeline in the new place. A pipeline that is gone is said so, where another one was opened before.
 - 3DGUT starts at most 8 processes that load pictures, instead of 24 on every computer.

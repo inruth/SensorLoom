@@ -136,6 +136,10 @@ known = xyz  # reconstructed points: what fog is told from (lib/loom_fog.py)
 if FOG:
     fog_reach = loom_fog.reach(xyz.cpu().numpy().astype(np.float64), cams)
     print(f'fog: removed while training within {fog_reach:.2f} of the cameras')
+if STRAT == 'default' and MAX_N and len(xyz) > MAX_N and not START:  # a dense point cloud: an even part of it
+    keep = torch.randperm(len(xyz), device=dev)[:MAX_N]
+    print(f'starting from {MAX_N:,} of the {len(xyz):,} points (max_gaussians)')
+    xyz, rgb = xyz[keep], rgb[keep]
 d2 = knn_dist2(xyz).clamp_min(1e-7)
 N = len(xyz)
 K_SH = (SH_DEG + 1) ** 2
@@ -151,8 +155,9 @@ first = 0
 if START:
     ck = torch.load(START, map_location=dev)
     init, first = ck['splats'], ck['step']
-    if STRAT == 'mcmc' and len(init['means']) > int(P('cap_max')):  # VRAM retry with a lower cap
-        keep = torch.topk(init['opacities'], int(P('cap_max'))).indices
+    most = int(P('cap_max')) if STRAT == 'mcmc' else MAX_N
+    if most and len(init['means']) > most:  # VRAM retry with a lower cap
+        keep = torch.topk(init['opacities'], most).indices
         init = {k: v[keep] for k, v in init.items()}
     print(f'continuing from {START} (iteration {first}, {len(init["means"]):,} Gaussians)')
 if START:  # a retry continues the options' state too
