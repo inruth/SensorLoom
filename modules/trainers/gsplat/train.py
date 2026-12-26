@@ -345,7 +345,7 @@ if FOG:
     loom.metric('fog_removed', fogged)
 sp = {k: v.detach() for k, v in splats.items()}
 torch.save({'splats': sp, 'step': ITERS, 'sh_degree': SH_DEG, 'max_width': MW}, os.path.join(MODEL, 'ckpt.pt'))
-save_ply(os.path.join(OUT, 'splat.ply'), sp)
+save_ply(os.path.join(OUT, 'splat.ply'), sp, mip=mode == 'antialiased')
 if POSE:
     with torch.no_grad():
         rot = pose.detach()[:, :3].norm(dim=1) * 180 / math.pi

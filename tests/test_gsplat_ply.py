@@ -20,5 +20,9 @@ def test_splat_ply_round_trip(tmp_path):
     v = plyfile.PlyData.read(tmp_path / 'a.ply')['vertex']
     assert len(v) == n and [p.name for p in v.properties][:7] == ['x', 'y', 'z', 'nx', 'ny', 'nz', 'f_dc_0']
     assert np.allclose(v['opacity'], sp['opacities']) and np.allclose(v['rot_3'], sp['quats'][:, 3]) and np.allclose(v['nx'], 0)
+    assert plyfile.PlyData.read(tmp_path / 'a.ply').comments == []
+    common.save_ply(str(tmp_path / 'mip.ply'), sp, mip=True)  # for programs that draw such a splat with the same filter
+    mip = plyfile.PlyData.read(tmp_path / 'mip.ply')
+    assert mip.comments == ['SplatRenderMode: mip'] and (mip['vertex'].data == v.data).all()
     back, degree = common.load_ply(str(tmp_path / 'a.ply'), 'cpu')
     assert degree == 3 and all(torch.equal(back[k], sp[k]) for k in shapes)

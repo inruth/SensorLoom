@@ -51,8 +51,10 @@ def load_image(dataset, name, W, H):
     return np.dstack([img[..., ::-1], m])
 
 
-def save_ply(path, sp):
-    """Inria 3DGS layout: x y z nx ny nz f_dc_0..2 f_rest_* opacity scale_0..2 rot_0..3."""
+def save_ply(path, sp, mip=False):
+    """Inria 3DGS layout: x y z nx ny nz f_dc_0..2 f_rest_* opacity scale_0..2 rot_0..3.
+
+    mip: trained with the anti-aliasing filter; viewers that know the note in the header draw it the same way."""
     from plyfile import PlyData, PlyElement
 
     xyz = sp['means'].detach().cpu().numpy()
@@ -81,7 +83,7 @@ def save_ply(path, sp):
     # the same memory seen as records: a list of tuples took 2.3 kB per Gaussian, gigabytes for a large splat
     el = np.ascontiguousarray(data).view([(a, 'f4') for a in attrs]).reshape(len(xyz))
     os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
-    PlyData([PlyElement.describe(el, 'vertex')]).write(path)
+    PlyData([PlyElement.describe(el, 'vertex')], comments=['SplatRenderMode: mip'] if mip else []).write(path)
 
 
 def load_ply(path, device):

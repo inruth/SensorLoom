@@ -7,6 +7,7 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
 
 - Long videos keep their detail with gsplat: pictures that do not fit in memory are kept as JPEG instead of being shrunk
   (`pack_pictures`). Before, 2,800 pictures on a computer with 16 GB were trained at 600 instead of 960 pixels.
+- A splat trained with gsplat's `antialiased` option says so in its .ply and .sog file, so viewers can draw it the same way.
 - GitHub's automatic key can only read during builds and checks; only the job that publishes a release may write.
 - New option "Also make a small web copy (.sog)": the same splat, many times smaller, for web pages (PlayCanvas, SuperSplat).
   Together with the collision mesh you can walk around in it in a browser (`docs/WEB.md`).

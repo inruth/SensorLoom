@@ -76,7 +76,7 @@ if kb > 0:
     rgb = np.clip(np.stack([v['f_dc_0'], v['f_dc_1'], v['f_dc_2']], 1) * 0.28209479 + 0.5, 0, 1)
     rm &= rgb @ np.array([0.299, 0.587, 0.114]) < kb
 out = E['LOOM_OUT']
-PlyData([PlyElement.describe(v[~rm], 'vertex')], text=False).write(os.path.join(out, 'splat.ply'))
+PlyData([PlyElement.describe(v[~rm], 'vertex')], text=False, comments=ply.comments).write(os.path.join(out, 'splat.ply'))
 stats = {
     'in': int(len(v)),
     'removed': int(rm.sum()),
