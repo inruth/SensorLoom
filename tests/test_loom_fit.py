@@ -49,17 +49,17 @@ def test_images_that_are_not_there_yet(monkeypatch):
 
 
 DEFAULTS = {
-    'gsplat': {'strategy': 'default', 'cap_max': 1000000, 'max_gaussians': 0, 'grow_grad2d': 0.0002},
+    'gsplat': {'strategy': 'default', 'cap_max': 1000000, 'max_gaussians': 0, 'grow_grad2d': 0.0002, 'pack_pictures': 'auto'},
     'inria3dgs': {'densify_grad_threshold': 0.0002},
     '3dgut': {},
 }
 
 
-def run_fit(trainer, vram, images='140 1738 1102', ram=9000, **params):
+def run_fit(trainer, vram, images='140 1738 1102', ram=9000, more={}, **params):
     """What a trainer's fit script says with this much graphics memory: (set, need)."""
     p = {'max_width': 960, 'data_device': 'cpu', 'densify_until_iter': 15000, **DEFAULTS[trainer], **params}
     env = {**os.environ, **{f'LOOM_P_{k.upper()}': str(v) for k, v in p.items()}, 'PYTHONPATH': str(ROOT / 'lib'), 'LOOM_DEVICE': 'cuda'}
-    env.update(LOOM_MEM_RAM_MB=str(ram), LOOM_MEM_VRAM_MB=str(vram), LOOM_IN_DATASET='-', LOOM_FIT_IMAGES=images)
+    env.update(LOOM_MEM_RAM_MB=str(ram), LOOM_MEM_VRAM_MB=str(vram), LOOM_IN_DATASET='-', LOOM_FIT_IMAGES=images, **more)
     out = subprocess.run([sys.executable, ROOT / f'modules/trainers/{trainer}/fit.py'], env=env, capture_output=True, text=True, check=True).stdout
     said = [line.split() for line in out.splitlines() if line.startswith('@loom ')]
     return {x[2]: x[3] for x in said if x[1] == 'set'}, {x[2]: int(x[3]) for x in said if x[1] == 'need'}
@@ -97,6 +97,32 @@ def test_gsplat_rather_moves_the_pictures_than_have_fewer_gaussians():
     assert s['data_device'] == 'cpu' and int(s['max_gaussians']) > 9_000_000
     s = run_fit('gsplat', 21000, images='2000 1920 1080', ram=9000, **many)[0]
     assert s['data_device'] == 'cuda' and s['max_width'] == '1920'
+
+
+def test_gsplat_packs_the_pictures_before_it_shrinks_them():
+    long_video = {'images': '2824 1440 1440', 'ram': 7300}
+    assert run_fit('gsplat', 6700)[0]['pack_pictures'] == 'auto'  # fits as it is
+    s, need = run_fit('gsplat', 6700, **long_video)
+    assert s['pack_pictures'] == 'yes' and s['max_width'] == '960' and need['ram'] < 7300
+    s = run_fit('gsplat', 6700, pack_pictures='no', **long_video)[0]
+    assert s['pack_pictures'] == 'no' and s['max_width'] == '600'
+    s = run_fit('gsplat', 6700, images='9000 1440 1440', ram=7300)[0]
+    assert s['pack_pictures'] == 'yes' and 480 <= int(s['max_width']) < 960  # even packed too many
+
+
+def test_gsplat_packing_with_values_set_by_the_user_and_after_a_failure():
+    long_video = {'images': '2824 1440 1440', 'ram': 7300}
+    s = run_fit('gsplat', 6700, more={'LOOM_PINNED': 'pack_pictures'}, **long_video)[0]
+    assert s['pack_pictures'] == 'yes'  # "auto" set by hand is still a choice to make
+    s = run_fit('gsplat', 6700, more={'LOOM_PINNED': 'data_device'}, data_device='cuda', **long_video)[0]
+    assert s['pack_pictures'] == 'auto' and int(s['max_width']) < 960  # on the graphics card they are never packed
+    failed = {'LOOM_ATTEMPT': '2', 'LOOM_RETRY_REASON': 'ram'}
+    s = run_fit('gsplat', 6700, more=failed)[0]
+    assert s['pack_pictures'] == 'yes' and s['max_width'] == '960'
+    s = run_fit('gsplat', 6700, more=failed, pack_pictures='yes')[0]
+    assert int(s['max_width']) < 960
+    s = run_fit('gsplat', 23000, more=failed, data_device='cuda')[0]
+    assert s['pack_pictures'] == 'auto' and int(s['max_width']) < 960
 
 
 def test_set_param_keeps_pinned(monkeypatch, capsys):

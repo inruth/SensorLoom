@@ -287,7 +287,7 @@ fitted steps in a row both shrink by 2 points.
 It prints `@loom need ram|vram <MiB>` (its estimate) and `@loom set <param> <value>` (a param
 change for this attempt; the entry sees the new `LOOM_P_*`), then exits 0 (non-zero = the step
 fails with its last line). It must be quick: estimate from sizes, never train. Helpers:
-`lib/loom_fit.py`. The trainers step `max_width` down a fixed ladder (and Inria moves images to
+`lib/loom_fit.py`. The trainers step `max_width` down a fixed ladder (gsplat first keeps the pictures as JPEG in memory, and Inria moves images to
 the CPU first); a VRAM retry of Inria also continues from its newest checkpoint. A param in
 `LOOM_PINNED` is never changed: `loom_fit.set_param` keeps it and logs what fit would have set
 (pin `max_width` to compare runs at one resolution, at your own risk of running out).

@@ -37,6 +37,7 @@ from gsplat.strategy import MCMCStrategy, DefaultStrategy
 from gsplat.strategy.ops import remove
 import loom_fog
 import loom_movers
+from loom_pictures import Pictures
 
 P = lambda k: E[f'LOOM_P_{k.upper()}']
 ITERS, MW = int(P('iterations')), int(P('max_width'))
@@ -59,15 +60,15 @@ np.random.seed(0)
 # ---- data
 loom.stage('load')
 cams = load_cameras(DS, MW)
-imgs = []
+PACK = P('pack_pictures') == 'yes' and DEV == 'cpu'
+imgs = Pictures(dev if DEV == 'cuda' else 'cpu', PACK)
 for name, V, K, W, H in loom.track(cams, label='images'):
-    t = torch.from_numpy(load_image(DS, name, W, H))
-    imgs.append(t.to(dev) if DEV == "cuda" else t)
+    imgs.add(load_image(DS, name, W, H))
 Vs = torch.tensor(np.stack([c[1] for c in cams]), device=dev)
 Ks = torch.tensor(np.stack([c[2] for c in cams]), device=dev)
 centers = torch.linalg.inv(Vs)[:, :3, 3]
 scene_scale = float((centers - centers.mean(0)).norm(dim=1).max()) * 1.1
-print(f'{len(cams)} images at {cams[0][3]}x{cams[0][4]} on {DEV}, scene scale {scene_scale:.2f}')
+print(f'{len(cams)} images at {cams[0][3]}x{cams[0][4]} on {DEV}{f" (packed, {imgs.megabytes():.0f} MB)" if PACK else ""}, scene scale {scene_scale:.2f}')
 
 # ---- options
 depths = None
@@ -191,8 +192,9 @@ left_out = {}  # image -> (height, width, packed bits): movers the vote found, f
 
 def leave_out(c, m):
     """Ignore the pixels m (H x W bool) of image c from now on."""
-    ch = imgs[c][..., 3]
+    ch = imgs.codes(c)
     ch[m.to(ch.device) & (ch == 255)] = MOVER
+    imgs.set_codes(c, ch)
     left_out[cams[c][0]] = (*ch.shape, torch.from_numpy(np.packbits((ch == MOVER).cpu().numpy())))
 
 
@@ -213,7 +215,9 @@ loom.stage('train')
 order = np.random.permutation(len(cams))
 t0, last = time.time(), first
 for step in range(first, ITERS):
-    i = int(order[step % len(order)])
+    at = step % len(order)
+    i = int(order[at])
+    imgs.ahead(order[at : at + 5].tolist())
     if step % len(order) == len(order) - 1:
         order = np.random.permutation(len(cams))
     W, H = cams[i][3], cams[i][4]
@@ -308,7 +312,7 @@ for step in range(first, ITERS):
             remove(params=splats, optimizers=opt, state=state if STRAT == 'default' else {}, mask=fog)  # mcmc keeps nothing per Gaussian
     if step in VOTES:
         with torch.no_grad():
-            gone = loom_movers.vote(splats, cams, lambda c: viewmat(c)[0], lambda c: (imgs[c][..., 3] == MOVER).to(dev), leave_out)
+            gone = loom_movers.vote(splats, cams, lambda c: viewmat(c)[0], lambda c: (imgs.codes(c) == MOVER).to(dev), leave_out)
         print(f'people and vehicles: {int(gone.sum()):,} Gaussians removed at step {step}', flush=True)
         if gone.any():
             remove(params=splats, optimizers=opt, state=state if STRAT == 'default' else {}, mask=gone)

@@ -5,6 +5,8 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
 
 ## Unreleased
 
+- Long videos keep their detail with gsplat: pictures that do not fit in memory are kept as JPEG instead of being shrunk
+  (`pack_pictures`). Before, 2,800 pictures on a computer with 16 GB were trained at 600 instead of 960 pixels.
 - New option "Also make a small web copy (.sog)": the same splat, many times smaller, for web pages (PlayCanvas, SuperSplat).
   Together with the collision mesh you can walk around in it in a browser (`docs/WEB.md`).
 - New option "Also make a collision mesh (.glb)": a simple coloured surface that fits the splat, for collisions and floors in

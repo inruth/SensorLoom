@@ -2,8 +2,8 @@
 
 Images are uint8 RGBA (4 B/px) in RAM (cpu) or VRAM (cuda). With mcmc the Gaussian count never
 exceeds cap_max, so VRAM is ~BASE_VRAM + cap_max * BYTES_PER_GAUSSIAN (+ images on cuda): the cap
-is lowered to fit, then images move to the CPU, then max_width steps down. Retry after RAM -> one
-width step; after VRAM -> cap x0.7 (mcmc) or earlier densify stop (default), from the newest checkpoint.
+is lowered to fit, then images move to the CPU, then they are packed as JPEG, then max_width steps down.
+Retry after RAM -> packed, then one width step; after VRAM -> cap x0.7 (mcmc) or earlier densify stop (default), from the newest checkpoint.
 The default strategy has no cap of its own: max_gaussians is set to what the VRAM budget holds.
 """
 
@@ -22,18 +22,21 @@ FULL = 2_200_000
 # default strategy, peak while densifying (copies, fragmentation): 2.2 M Gaussians took 4.8 GB, 3.0 M 6.5 GB
 PEAK_BYTES_PER_GAUSSIAN = 2200
 
+PACKED = 1.5  # bytes per pixel as JPEG; measured 0.4 to 0.8 at 960 px, up to 1.5 with strong noise (2026-12-27)
+
 CPU = F.E.get('LOOM_DEVICE') == 'cpu'
 n, W, H = F.dataset_images(F.E['LOOM_IN_DATASET'])
 init = F.ply_points(F.E.get('LOOM_IN_INIT', '')) or 100_000
 mw, dev, strat = F.param('max_width', int), 'cpu' if CPU else F.param('data_device'), F.param('strategy')
 cap, until = F.param('cap_max', int), F.param('densify_until_iter', int)
+pack = F.param('pack_pictures')  # auto | yes | no
 bram, bvram = F.budget()
 attempt, reason = F.attempt()
 
 
 def estimate(mw, dev, cap):
     w, h = F.capped(W, H, mw)
-    img = n * w * h * 4 / F.MiB
+    img = n * w * h * (PACKED if pack == 'yes' and dev == 'cpu' else 4) / F.MiB
     if strat == 'mcmc' or CPU:
         gauss = cap if strat == 'mcmc' else F.param('max_gaussians', int) or init * 3
     else:
@@ -46,7 +49,10 @@ def estimate(mw, dev, cap):
     return BASE_RAM + (img if dev == 'cpu' else 0), vram, w
 
 
-if reason == 'ram':
+can_pack = pack == 'auto' and dev == 'cpu'
+if reason == 'ram' and can_pack:
+    pack = 'yes'
+elif reason == 'ram':
     nw = F.next_width(F.capped(W, H, mw)[0])
     mw = nw or mw
 elif reason == 'vram':
@@ -64,6 +70,9 @@ while strat == 'mcmc' and vram > bvram and cap > MIN_CAP:
     ram, vram, w = estimate(mw, dev, cap)
 if dev == 'cuda' and vram > bvram:
     dev = 'cpu'
+    ram, vram, w = estimate(mw, dev, cap)
+if ram > bram and pack == 'auto' and dev == 'cpu' and not ('data_device' in F.PINNED and F.param('data_device') == 'cuda'):  # rather packed than smaller
+    pack = 'yes'
     ram, vram, w = estimate(mw, dev, cap)
 while ram > bram and F.next_width(w):
     mw = F.next_width(w)
@@ -85,7 +94,7 @@ if strat == 'default' and not CPU and bvram > 0:  # 0: not known
         holds = max(MIN_CAP, int(holds * 0.7) // 10000 * 10000)
     limit = min(limit, holds) if limit else holds
 print(
-    f'{n} images {W}x{H} -> width {w}, {dev}, {strat}{f" cap {cap:,}" if strat == "mcmc" else ""}; '
+    f'{n} images {W}x{H} -> width {w}, {dev}{" packed" if pack == "yes" and dev == "cpu" else ""}, {strat}{f" cap {cap:,}" if strat == "mcmc" else ""}; '
     f'estimate RAM {ram:.0f} MiB (budget {bram}), VRAM {vram:.0f} MiB (budget {bvram}); attempt {attempt}{" after " + reason if reason else ""}'
 )
 if ram <= bram and vram > bvram and strat == 'default' and limit:
@@ -96,6 +105,7 @@ F.need('ram', ram)
 F.need('vram', vram)
 F.set_param('max_width', mw)
 F.set_param('data_device', dev)
+F.set_param('pack_pictures', pack)
 F.set_param('cap_max', cap)
 F.set_param('max_gaussians', limit)
 F.set_param('densify_until_iter', until)

@@ -11,7 +11,7 @@ ahead, import gsplat and render once with `CUDA_HOME=/usr/local/cuda-13.1 TORCH_
 | | |
 |---|---|
 | Loss | (1 − `ssim_lambda`) · L1 + `ssim_lambda` · (1 − SSIM) on unmasked pixels (Inria's SSIM) |
-| Images | uint8 RGB + mask, in RAM (`data_device=cpu`) or VRAM |
+| Images | uint8 RGB + mask, in RAM (`data_device=cpu`) or VRAM; in RAM as JPEG when they would not fit otherwise (`pack_pictures`) |
 | `strategy=default` | classic clone / split / prune (like Inria), `grow_grad2d` threshold |
 | `strategy=mcmc` (experimental) | relocation up to `cap_max` (bounded VRAM, `fit` lowers the cap). On a masked indoor capture mean opacity collapsed to ~0.01 by 3k iterations, Gaussians grew to ~2 m and it ended at PSNR 19.3; needs tuning (init scale, noise) before use |
 | `antialiased` | Mip-Splatting style rasterization |

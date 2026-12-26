@@ -34,7 +34,7 @@ PINNED = set(os.environ.get('LOOM_PINNED', '').split())
 
 def set_param(k, v):
     """Change a param for this attempt, unless the user set it (--set / GUI edit): then it is kept."""
-    if k in PINNED:
+    if k in PINNED and os.environ.get(f'LOOM_P_{k.upper()}') != 'auto':  # "auto" asks for a choice
         if str(v) != os.environ.get(f'LOOM_P_{k.upper()}'):
             print(f'fit would set {k} {v}, kept {os.environ.get(f"LOOM_P_{k.upper()}")} (set by you)', file=sys.stderr)
         return

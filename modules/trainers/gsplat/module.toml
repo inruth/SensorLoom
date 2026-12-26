@@ -40,6 +40,12 @@ choices = ["cuda", "cpu"]
 default = "cuda"
 help    = "Where the (uint8) training images live. cpu saves VRAM. Set by the profile."
 
+[params.pack_pictures]
+type    = "enum"
+choices = ["auto", "yes", "no"]
+default = "auto"
+help    = "Keep the training pictures as JPEG in memory and unpack them just before use: about a quarter of the memory, nearly the same pictures. auto = only when they would have to be shrunk otherwise."
+
 [params.strategy]
 type    = "enum"
 choices = ["default", "mcmc"]
