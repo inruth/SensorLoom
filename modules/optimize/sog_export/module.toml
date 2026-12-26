@@ -12,7 +12,7 @@ hint    = "Install in the Setup tab, or ./setup.sh (Windows: setup.ps1)."
 [entries.main]
 run     = "sog.py"
 runtime = "gs"
-inputs  = { splat = "splat_ply" }
+inputs  = { splat = "splat_ply", size = "json?" }   # size: mesh.json of optimize.collision_mesh, so that both fit
 outputs = { sog = { type = "splat_sog", path = "splat.sog" } }
 
 [params.sh_degree]

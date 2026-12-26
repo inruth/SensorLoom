@@ -19,8 +19,8 @@ the size COLMAP happened to choose, and people and gravity in Unity will not fit
 1. Install a splat plugin, e.g. [UnityGaussianSplatting](https://github.com/aras-p/UnityGaussianSplatting) (it needs D3D12,
    Metal or Vulkan), and Unity's **glTFast** package (`com.unity.cloud.gltfast`).
 2. Drag `mesh.glb` into the scene and leave it at position 0, rotation 0, scale 1.
-3. Make a splat asset from `splat.ply` and give its object position **0, 0, 0**, rotation **0, 0, 180** and scale
-   **s, s, -s**, where `s` is `scale` in `mesh.json` (1 for rigs and headsets). The minus is right: Unity's axes are
+3. Make a splat asset from `splat.ply` and give its object position **0, 0, 0**, rotation **0, 0, 0** and scale
+   **s, -s, s**, where `s` is `scale` in `mesh.json` (1 for rigs and headsets). The minus is right: Unity's axes are
    left-handed, those of the files right-handed.
 4. Add a **Mesh Collider** to the mesh object (Convex off) and switch its Mesh Renderer off.
 5. If the glb is loaded while the program runs, define `GLTFAST_KEEP_MESH_DATA` in the project, or the collider gets no mesh.

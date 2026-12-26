@@ -112,10 +112,10 @@ elif height:
     print(f'the cameras are {height:.2f} above the floor; if that is not metres, set camera_height')
 solid = opacity.cpu().numpy() > 0.5
 colour = rgb[solid][cKDTree(means.cpu().numpy()[solid]).query(xyz, workers=-1)[1]]
-out = xyz * scale * [1, -1, -1]  # COLMAP: y down, z forward; glTF: y up
+out = xyz * scale * [-1, -1, 1]  # y down -> y up by half a turn about z, as PlayCanvas and SuperSplat stand a splat up
 loom_mesh.write_glb(os.path.join(E['LOOM_OUT'], 'mesh.glb'), out, faces, colour)
 with open(os.path.join(E['LOOM_OUT'], 'mesh.json'), 'w') as f:
-    json.dump({'splat_to_mesh': {'scale': scale, 'rotate_x_deg': 180}, 'camera_height_m': height * scale, 'cell_m': vol.cell * scale}, f, indent=1)
+    json.dump({'splat_to_mesh': {'scale': scale, 'rotate_z_deg': 180}, 'camera_height_m': height * scale, 'cell_m': vol.cell * scale}, f, indent=1)
 loom.metric('triangles', len(faces))
 loom.metric('scale', round(scale, 4))
 loom.metric('size_m', 'x'.join(f'{s:.1f}' for s in np.ptp(out, axis=0)))

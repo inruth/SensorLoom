@@ -29,7 +29,7 @@ CAMERA_HEIGHT = 1.5
 WALLS = [(0.8, 0.3, 0.3), (0.3, 0.7, 0.3), (0.9, 0.9, 0.9), (0.5, 0.4, 0.3), (0.3, 0.3, 0.8), (0.8, 0.8, 0.3)]  # -x +x ceiling floor -z +z
 BOX_COLOUR = (0.1, 0.8, 0.9)
 TRIANGLES = 6000
-FLIP = np.array([1, -1, -1])  # to glTF: y up
+FLIP = np.array([-1, -1, 1])  # to glTF: y up, turned as web viewers turn a splat
 
 
 def surfaces():
@@ -211,7 +211,7 @@ def test_nothing_sticks_out_of_the_box(made, name, scale):
 @pytest.mark.parametrize('name, scale', [('as it is', 1.0), ('scaled', 0.8)])
 def test_what_mesh_json_says(made, name, scale):
     *_, about, _ = made[name]
-    assert about['splat_to_mesh']['scale'] == pytest.approx(scale, rel=0.02) and about['splat_to_mesh']['rotate_x_deg'] == 180
+    assert about['splat_to_mesh']['scale'] == pytest.approx(scale, rel=0.02) and about['splat_to_mesh']['rotate_z_deg'] == 180
     assert about['camera_height_m'] == pytest.approx(CAMERA_HEIGHT * scale, rel=0.02)
     if name == 'as it is':
         assert about['splat_to_mesh']['scale'] == 1

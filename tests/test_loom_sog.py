@@ -252,3 +252,18 @@ def test_step(tmp_path):
     assert not (tmp_path / 'splat.sog.part').exists()
     assert check_file(tmp_path / 'splat.sog')[0]['count'] == 1999
     assert '@loom metric gaussians 1999' in run.stdout and '@loom warn 1 of 2,000' in run.stdout
+
+
+def test_takes_the_size_of_the_mesh(tmp_path):
+    """With mesh.json of the collision mesh the splat gets the same real size: places and sizes, nothing else."""
+    c = columns(500, 0)
+    (tmp_path / 'mesh.json').write_text(json.dumps({'splat_to_mesh': {'scale': 2.5, 'rotate_z_deg': 180}}))
+    env = os.environ | {'LOOM_IN_SPLAT': write_ply(tmp_path / 'a.ply', c), 'LOOM_IN_SIZE': str(tmp_path / 'mesh.json'), 'LOOM_OUT': str(tmp_path)}
+    env |= {'LOOM_P_SH_DEGREE': '3', 'LOOM_P_VERSION': '2', 'LOOM_DEVICE': 'cpu', 'CUDA_VISIBLE_DEVICES': '', 'PYTHONPATH': os.path.join(ROOT, 'lib')}
+    subprocess.run([sys.executable, os.path.join(STEP, 'sog.py')], env=env, check=True, timeout=120)
+    big = loom_sog.read_sog(tmp_path / 'splat.sog')[0]
+    loom_sog.write_sog(tmp_path / 'plain.sog', loom_sog.read_ply(str(tmp_path / 'a.ply'), 3))
+    plain = loom_sog.read_sog(tmp_path / 'plain.sog')[0]
+    assert np.allclose(np.sort(big.xyz, 0), np.sort(plain.xyz, 0) * 2.5, atol=0.02 * np.abs(big.xyz).max(0))
+    assert np.allclose(np.median(big.scale, 0), np.median(plain.scale, 0) + np.log(2.5), atol=0.05)
+    assert np.allclose(np.sort(big.opacity), np.sort(plain.opacity), atol=0.01)

@@ -132,7 +132,7 @@ inputs   = { splat = ["cleanup.splat", "train.splat"], cameras = ["depth.dataset
 id       = "sog"
 module   = "optimize.sog_export"
 optional = true                      # option "sog"
-inputs   = { splat = ["cleanup.splat", "train.splat"] }
+inputs   = { splat = ["cleanup.splat", "train.splat"], size = "mesh.place" }
 
 [[option]]
 id     = "mesh"
