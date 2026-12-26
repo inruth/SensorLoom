@@ -26,7 +26,7 @@ $Root = $PSScriptRoot
 $Torch = 'torch==2.14.1', 'torchvision==0.29.1'
 $Gsplat = '1.5.3'
 $Runtime = 'msvc-runtime==14.51.36231'   # see UseRuntime
-$Packages = 'torchmetrics==1.8.2', 'pycolmap', 'numpy', 'scipy', 'opencv-python-headless', 'pillow', 'plyfile', 'tqdm', 'joblib', 'ninja', 'setuptools', 'wheel', 'imageio-ffmpeg', $Runtime
+$Packages = 'torchmetrics==1.8.2', 'transformers==5.27.1', 'pycolmap', 'numpy', 'scipy', 'opencv-python-headless', 'pillow', 'plyfile', 'tqdm', 'joblib', 'ninja', 'setuptools', 'wheel', 'imageio-ffmpeg', $Runtime
 $RigPackages = 'rosbags==0.11.11', 'rko-lio==0.4.3', 'kiss-icp==1.3.0', 'av==19.1.0', 'numpy', 'scipy', 'opencv-python-headless', 'pillow', $Runtime
 $Python = 'cpython-3.12-windows-x86_64-none'   # also on Windows on ARM, which runs it: not every package exists for ARM
 $Colmap = '4.2.1'

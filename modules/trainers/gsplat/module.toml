@@ -157,6 +157,11 @@ type = "int"
 default = 2
 help = "freespace_weight: a voxel is free when at least this many views' rays passed through it (and none ended in or next to it)."
 
+[params.sky_weight]
+type = "float"
+default = 0.1
+help = "Datasets with a sky/ folder (dataset.scene_masks): how strongly the scene is kept empty there. 0 = the sky is only ignored."
+
 [params.remove_fog]
 type = "bool"
 default = false

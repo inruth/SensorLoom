@@ -26,7 +26,7 @@ DS, RATIO, ZMIN = int(E['LOOM_P_DOWNSCALE']), float(E['LOOM_P_OCCLUSION_RATIO'])
 
 shutil.rmtree(OUT, ignore_errors=True)
 os.makedirs(os.path.join(OUT, 'depths'))
-for d in ('images', 'masks', 'sparse'):
+for d in ('images', 'masks', 'sky', 'movers', 'sparse'):
     if os.path.exists(os.path.join(SRC, d)):
         loom.link(os.path.join(SRC, d), os.path.join(OUT, d))
 json.dump({'scale': SCALE, 'offset': 0.0, 'encoding': 'uint16 png, inverse depth / scale * 65536'}, open(os.path.join(OUT, 'depths/depth_params.json'), 'w'))

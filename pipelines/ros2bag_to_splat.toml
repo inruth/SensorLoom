@@ -44,15 +44,21 @@ optional = true                      # option "people"
 inputs   = { dataset = ["upright.dataset", "sfm.dataset"] }
 
 [[node]]
+id       = "clean"
+module   = "dataset.scene_masks"
+optional = true                      # options "sky" and "movers"
+inputs   = { dataset = ["people.dataset", "upright.dataset", "sfm.dataset"] }
+
+[[node]]
 id       = "split"
 module   = "dataset.holdout_split"
 optional = true
-inputs   = { dataset = ["people.dataset", "upright.dataset", "sfm.dataset"] }
+inputs   = { dataset = ["clean.dataset", "people.dataset", "upright.dataset", "sfm.dataset"] }
 
 [[node]]
 id     = "train"
 slot   = "trainers"
-inputs = { dataset = ["split.train", "people.dataset", "upright.dataset", "sfm.dataset"] }   # train views only when the split is enabled
+inputs = { dataset = ["split.train", "clean.dataset", "people.dataset", "upright.dataset", "sfm.dataset"] }   # train views only when the split is enabled
 
 [[node]]
 id       = "render"
@@ -80,6 +86,20 @@ id    = "exposure"
 label = "Exposure compensation"
 help  = "learned colour transform per training image (auto-exposure / white balance)"
 set   = { train = { exposure = true } }
+
+[[option]]
+id     = "sky"
+label  = "Remove the sky"
+help   = "outdoors: finds the sky in every picture and leaves it out of the splat (works best with gsplat)"
+enable = ["clean"]
+set    = { clean = { sky = true } }
+
+[[option]]
+id     = "movers"
+label  = "Remove people and vehicles"
+help   = "leaves out people, animals, cars, trucks and the like, also parked ones (works best with gsplat)"
+enable = ["clean"]
+set    = { clean = { movers = true } }
 
 [[option]]
 id     = "people"

@@ -69,11 +69,31 @@ module   = "dataset.people_masks"
 optional = true                      # option "people"
 inputs   = { dataset = ["upright.dataset", "rig_views.dataset"] }
 
+[[node]]
+id       = "clean"
+module   = "dataset.scene_masks"
+optional = true                      # options "sky" and "movers"
+inputs   = { dataset = ["people.dataset", "upright.dataset", "rig_views.dataset"] }
+
 [[option]]
 id     = "loop"
 label  = "Close loops (one level floor)"
 help   = "straighten a trajectory that drifts on longer walks, by matching the walls seen again; only for a walk on one floor without ramps or stairs"
 enable = ["loop"]
+
+[[option]]
+id     = "sky"
+label  = "Remove the sky"
+help   = "outdoors: finds the sky in every picture and leaves it out of the splat (works best with gsplat)"
+enable = ["clean"]
+set    = { clean = { sky = true } }
+
+[[option]]
+id     = "movers"
+label  = "Remove people and vehicles"
+help   = "leaves out people, animals, cars, trucks and the like, also parked ones (works best with gsplat)"
+enable = ["clean"]
+set    = { clean = { movers = true } }
 
 [[option]]
 id     = "people"

@@ -28,8 +28,11 @@ def load_cameras(dataset, max_width):
     return out
 
 
+SKY, MOVER = 1, 2  # in the mask channel of load_image
+
+
 def load_image(dataset, name, W, H):
-    """uint8 HxWx4 (RGB + mask; mask 255 where no masks/ folder)."""
+    """uint8 HxWx4 (RGB + mask: 255 = use, also without a masks/ folder; 0 = ignore; SKY = keep empty; MOVER = ignore, and vote on it)."""
     img = cv2.imread(os.path.join(dataset, 'images', name), cv2.IMREAD_COLOR)
     if img is None:
         raise SystemExit(f'cannot read image {name}')
@@ -40,6 +43,11 @@ def load_image(dataset, name, W, H):
         if m is not None:
             m = cv2.resize(m, (W, H), interpolation=cv2.INTER_NEAREST)
     m = np.full(img.shape[:2], 255, np.uint8) if m is None else np.where(m > 127, 255, 0).astype(np.uint8)
+    for kind, code in (('sky', SKY), ('movers', MOVER)):
+        k_path = os.path.join(dataset, kind, name + '.png')
+        if os.path.exists(k_path):
+            k = cv2.imread(k_path, cv2.IMREAD_GRAYSCALE)
+            m[cv2.resize(k, (W, H), interpolation=cv2.INTER_NEAREST) > 127] = code
     return np.dstack([img[..., ::-1], m])
 
 

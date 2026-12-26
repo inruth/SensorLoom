@@ -36,6 +36,7 @@ sensorloom/
 │   ├── sfm/colmap/            frames -> COLMAP dataset (masks undistorted too)
 │   ├── dataset/holdout_split/ train / test split by capture moment             (any)
 │   ├── dataset/people_masks/  cut people out of masks (Mask R-CNN)              (any)
+│   ├── dataset/scene_masks/   leave out sky, people and vehicles (OneFormer)     (any)
 │   ├── dataset/lidar_depth/   depth maps from a point cloud (LiDAR map)         (any)
 │   ├── trainers/inria3dgs/    Inria 3DGS (vendored, CUDA 13 patched) + render   (pick one)
 │   ├── trainers/3dgut/        NVIDIA 3DGUT (external 3dgrut checkout) + render, PLY export

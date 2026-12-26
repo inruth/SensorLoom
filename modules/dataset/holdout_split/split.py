@@ -35,8 +35,9 @@ for side, keep in (('train', lambda g: g not in test_groups), ('test', lambda g:
     write_text_model(os.path.join(d, 'sparse/0'), cams, sel, pts)
     names = [i['name'] for i in sel]
     link_tree(os.path.join(SRC, 'images'), os.path.join(d, 'images'), names)
-    if os.path.isdir(os.path.join(SRC, 'masks')):
-        link_tree(os.path.join(SRC, 'masks'), os.path.join(d, 'masks'), [n + '.png' for n in names])
+    for k in ('masks', 'sky', 'movers'):
+        if os.path.isdir(os.path.join(SRC, k)):
+            link_tree(os.path.join(SRC, k), os.path.join(d, k), [n + '.png' for n in names])
     ply = os.path.join(SRC, 'sparse/0/points3D.ply')
     if os.path.exists(ply):
         loom.link(ply, os.path.join(d, 'sparse/0/points3D.ply'))

@@ -5,6 +5,9 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
 
 ## Unreleased
 
+- New options "Remove the sky" and "Remove people and vehicles", both off by default. With gsplat the sky stays empty instead
+  of filling with smears, and all pictures vote on what is a person or a vehicle, so one missed in some pictures goes too.
+  Run setup again to use them.
 - No step needs a ROS installation any more, on Linux or Windows: 2D loop closure and "ROS 2 bag to splat" read recordings themselves. They now use the environment for sensor rigs (`--rig`, on Windows `-Rig`).
 - Sensor rigs: new option "Close loops" for longer walks on one level floor, where the trajectory drifts.
 - New "Sensor rig to dataset": stops before the training. Train the folder it makes later, with other settings or on another computer.

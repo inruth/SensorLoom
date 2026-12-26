@@ -20,7 +20,7 @@ PERSON = 1  # COCO label
 
 shutil.rmtree(OUT, ignore_errors=True)
 os.makedirs(OUT)
-for d in ('images', 'sparse'):
+for d in ('images', 'sparse', *(d for d in ('sky', 'movers') if os.path.isdir(os.path.join(SRC, d)))):
     loom.link(os.path.join(SRC, d), os.path.join(OUT, d))
 img_root, msk_src = os.path.join(SRC, 'images'), os.path.join(SRC, 'masks')
 names = sorted(os.path.relpath(os.path.join(r, f), img_root) for r, _, fs in os.walk(img_root, followlinks=True) for f in fs)

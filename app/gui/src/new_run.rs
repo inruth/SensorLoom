@@ -770,6 +770,7 @@ impl NewRun {
                 x => x.to_string(),
             };
             let mut toggles: Vec<(usize, bool)> = Vec::new();
+            let mut ticked: Vec<bool> = vec![false; pl.options.len()];
             egui::Grid::new("options").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
                 for (i, o) in pl.options.iter().enumerate() {
                     // every param it sets must exist in the module that node runs now
@@ -781,6 +782,7 @@ impl NewRun {
                         .collect();
                     let on = o.enable.iter().all(|e| self.enable.contains(e))
                         && o.set.iter().all(|(n, k, v)| self.sets.get(n).and_then(|m| m.get(k)).map(|x| norm(x) == norm(v)).unwrap_or(false));
+                    ticked[i] = on;
                     let mut b = on;
                     let ok = missing.is_empty();
                     if !ok && o.enable.iter().any(|e| self.enable.contains(e)) {
@@ -797,9 +799,12 @@ impl NewRun {
             });
             for (i, b) in toggles {
                 let o = &pl.options[i];
+                ticked[i] = b;
                 for e in &o.enable {
+                    // two options can share a step (sky, people and vehicles): it stays while one needs it
+                    let needed = b || pl.options.iter().zip(&ticked).any(|(p, t)| *t && p.enable.contains(e));
                     self.enable.retain(|x| x != e);
-                    if b {
+                    if needed {
                         self.enable.push(e.clone());
                     }
                 }

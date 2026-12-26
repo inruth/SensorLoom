@@ -39,24 +39,30 @@ optional = true                      # option "people"
 inputs   = { dataset = ["upright.dataset", "quest.dataset"] }
 
 [[node]]
+id       = "clean"
+module   = "dataset.scene_masks"
+optional = true                      # options "sky" and "movers"
+inputs   = { dataset = ["people.dataset", "upright.dataset", "quest.dataset"] }
+
+[[node]]
 id       = "split"
 module   = "dataset.holdout_split"
 optional = true
 enabled  = true                      # option "score", on by default
-inputs   = { dataset = ["people.dataset", "upright.dataset", "quest.dataset"] }
+inputs   = { dataset = ["clean.dataset", "people.dataset", "upright.dataset", "quest.dataset"] }
 
 [[node]]
 id       = "depth"
 module   = "dataset.lidar_depth"
 optional = true
 enabled  = true                      # option "depth", on by default
-inputs   = { dataset = ["split.train", "people.dataset", "upright.dataset", "quest.dataset"], points = ["upright.points", "quest.points"] }
+inputs   = { dataset = ["split.train", "clean.dataset", "people.dataset", "upright.dataset", "quest.dataset"], points = ["upright.points", "quest.points"] }
 params   = { downscale = 12, min_depth = 0.25 }     # a 1 cm cloud: one point per cell at about 1 m
 
 [[node]]
 id     = "train"
 slot   = "trainers"
-inputs = { dataset = ["depth.dataset", "split.train", "people.dataset", "upright.dataset", "quest.dataset"], init = ["upright.points", "quest.points"] }
+inputs = { dataset = ["depth.dataset", "split.train", "clean.dataset", "people.dataset", "upright.dataset", "quest.dataset"], init = ["upright.points", "quest.points"] }
 
 [node.params]                        # the two cameras differ in exposure and white balance; 3DGUT has neither setting
 "trainers.gsplat"    = { exposure = true, depth_weight = 0.1 }
@@ -95,6 +101,20 @@ id     = "depth"
 label  = "Headset depth loss"
 help   = "the trainer also matches the headset's depth; keeps blank walls flat"
 enable = ["depth"]
+
+[[option]]
+id     = "sky"
+label  = "Remove the sky"
+help   = "outdoors: finds the sky in every picture and leaves it out of the splat (works best with gsplat)"
+enable = ["clean"]
+set    = { clean = { sky = true } }
+
+[[option]]
+id     = "movers"
+label  = "Remove people and vehicles"
+help   = "leaves out people, animals, cars, trucks and the like, also parked ones (works best with gsplat)"
+enable = ["clean"]
+set    = { clean = { movers = true } }
 
 [[option]]
 id     = "people"

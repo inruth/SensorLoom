@@ -30,12 +30,13 @@ import loom
 E = os.environ
 sys.path.insert(0, os.path.join(E['LOOM_ROOT'], 'lib'))
 sys.path.insert(0, E['LOOM_MODULE_DIR'])
-from common import load_cameras, load_image, save_ply, SH_C0
+from common import load_cameras, load_image, save_ply, SH_C0, SKY, MOVER
 from colmap_io import read_ply_points
 from loom_raster import DEVICE as dev, knn_dist2, rasterization, ssim
 from gsplat.strategy import MCMCStrategy, DefaultStrategy
 from gsplat.strategy.ops import remove
 import loom_fog
+import loom_movers
 
 P = lambda k: E[f'LOOM_P_{k.upper()}']
 ITERS, MW = int(P('iterations')), int(P('max_width'))
@@ -49,6 +50,8 @@ MODEL = os.path.join(OUT, 'model')
 CK_EVERY, START = int(P('checkpoint_every')), P('start_checkpoint')
 EXPO, POSE, DEPTH_W = P('exposure') == '1', P('pose_opt') == '1', float(P('depth_weight'))
 FREE_W = float(P('freespace_weight'))
+VOTES = (ITERS // 4, ITERS // 2) if os.path.isdir(os.path.join(DS, 'movers')) else ()
+SKY_W = float(P('sky_weight')) if os.path.isdir(os.path.join(DS, 'sky')) else 0.0
 FOG, fogged = P('remove_fog') == '1', 0
 torch.manual_seed(0)
 np.random.seed(0)
@@ -183,6 +186,24 @@ strategy.check_sanity(splats, opt)
 mode = 'antialiased' if P('antialiased') == '1' else 'classic'
 bg = torch.zeros(1, 3, device=dev)
 
+left_out = {}  # image -> (height, width, packed bits): movers the vote found, for a later start from a checkpoint
+
+
+def leave_out(c, m):
+    """Ignore the pixels m (H x W bool) of image c from now on."""
+    ch = imgs[c][..., 3]
+    ch[m.to(ch.device) & (ch == 255)] = MOVER
+    left_out[cams[c][0]] = (*ch.shape, torch.from_numpy(np.packbits((ch == MOVER).cpu().numpy())))
+
+
+if START and VOTES:
+    for c, cam in enumerate(cams):
+        if cam[0] in ck.get('left_out', {}):  # a retry may train on smaller pictures
+            h, w, bits = ck['left_out'][cam[0]]
+            m = torch.from_numpy(np.unpackbits(bits.cpu().numpy(), count=h * w).reshape(1, 1, h, w)).float()
+            leave_out(c, torch.nn.functional.interpolate(m, size=(cam[4], cam[3]), mode='nearest')[0, 0] > 0)
+    print(f'people and vehicles: the vote\'s masks are back in {len(left_out)} images')
+
 # ---- train
 os.makedirs(MODEL, exist_ok=True)
 if not START:
@@ -196,8 +217,8 @@ for step in range(first, ITERS):
     if step % len(order) == len(order) - 1:
         order = np.random.permutation(len(cams))
     W, H = cams[i][3], cams[i][4]
-    gt = imgs[i].to(dev, non_blocking=True).float() / 255.0  # H W 4
-    rgb_gt, mask = gt[..., :3], gt[..., 3:4]
+    gt = imgs[i].to(dev, non_blocking=True)  # H W 4
+    rgb_gt, mask, sky = gt[..., :3].float() / 255.0, (gt[..., 3:4] == 255).float(), gt[..., 3:4] == SKY
     sh = min(step // 1000, SH_DEG)
     colors = torch.cat([splats['sh0'], splats['shN']], 1)
     out, alpha, info = rasterization(
@@ -229,6 +250,8 @@ for step in range(first, ITERS):
     l1 = ((img - rgb_gt).abs() * mask).sum() / (n * 3)
     s = ssim((img * mask).permute(2, 0, 1)[None], (rgb_gt * mask).permute(2, 0, 1)[None])
     loss = (1 - LAM) * l1 + LAM * (1 - s)
+    if SKY_W:
+        loss = loss + SKY_W * (alpha[0] * sky).mean()  # nothing may stand in front of the sky
     if DEPTH_W:
         # inverse depth like Inria's renderer (alpha-weighted, 0 where empty) vs LiDAR, on pixels with depth
         inv_r = alpha[0] / out[0, ..., 3:4].clamp_min(1e-2)
@@ -283,6 +306,12 @@ for step in range(first, ITERS):
         if fog.any():
             fogged += int(fog.sum())
             remove(params=splats, optimizers=opt, state=state if STRAT == 'default' else {}, mask=fog)  # mcmc keeps nothing per Gaussian
+    if step in VOTES:
+        with torch.no_grad():
+            gone = loom_movers.vote(splats, cams, lambda c: viewmat(c)[0], lambda c: (imgs[c][..., 3] == MOVER).to(dev), leave_out)
+        print(f'people and vehicles: {int(gone.sum()):,} Gaussians removed at step {step}', flush=True)
+        if gone.any():
+            remove(params=splats, optimizers=opt, state=state if STRAT == 'default' else {}, mask=gone)
     if step % 100 == 0 or step == ITERS - 1:
         loom.progress(step + 1, ITERS, 'it')
     if E.get('LOOM_DEBUG') and step % 250 == 0:
@@ -302,6 +331,7 @@ for step in range(first, ITERS):
                 'step': step + 1,
                 'exposure': exposure.detach() if EXPO else None,
                 'pose': pose.detach() if POSE else None,
+                'left_out': left_out,
             },
             os.path.join(MODEL, f'ckpt_{step}.pt'),
         )

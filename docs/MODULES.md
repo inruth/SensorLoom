@@ -13,7 +13,7 @@ modules/
 ├── slam/       loop2d                      select: many    ros2bag + LiDAR trajectory -> loop-closed trajectory
 ├── sfm/        colmap                      select: one     image_set  -> colmap_dataset
 ├── dataset/    holdout_split               select: many    colmap_dataset -> train / test
-│               people_masks  lidar_depth                   colmap_dataset (+ point_cloud) -> colmap_dataset
+│               people_masks  scene_masks  lidar_depth      colmap_dataset (+ point_cloud) -> colmap_dataset
 ├── trainers/   inria3dgs  3dgut  gsplat    select: one     colmap_dataset -> splat_ply
 ├── optimize/   lidar_floater_cleanup       select: many    splat_ply -> splat_ply
 ├── eval/       masked_metrics  fog         select: many    renders or splat + test set -> report
@@ -378,7 +378,7 @@ they are expected to lose their partial output.
 | `quest_capture` | Meta Quest 3 / 3S capture (OpenQuestCapture, Quest Reality Capture): its `.zip` or the folder with `hmd_poses.csv` |
 | `ros2bag` | a ROS recording: `.mcap`, `.db3` or ROS 1 `.bag`, the file or its folder |
 | `image_set` | folder: `images/**` (+ optional `masks/<image relpath>.png`, 255 = keep) + `frames.csv` (name, timestamp) |
-| `colmap_dataset` | folder: `images/**`, `sparse/0/{cameras,images,points3D}.{bin,txt}`, optional `masks/<image relpath>.png` (COLMAP mask convention, 255 = keep), optional `sparse/0/points3D.ply` |
+| `colmap_dataset` | folder: `images/**`, `sparse/0/{cameras,images,points3D}.{bin,txt}`, optional `masks/<image relpath>.png` (COLMAP mask convention, 255 = keep), optional `sky/` and `movers/` in the same layout (255 = sky; person or vehicle; from `dataset.scene_masks`), optional `sparse/0/points3D.ply` |
 | `point_cloud` | `.ply` with x y z (+ red green blue) |
 | `splat_ply` | standard 3DGS `.ply` (SuperSplat / SIBR readable) |
 | `model_dir` | trainer-native model folder (checkpoint etc.) |

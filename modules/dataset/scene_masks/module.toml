@@ -1,0 +1,36 @@
+[module]
+id          = "dataset.scene_masks"
+name        = "Leave out sky, people and vehicles"
+category    = "dataset"
+select      = "many"
+description = "Marks the sky as empty and / or cuts people, animals and vehicles out of the training signal, with one model that names every pixel (OneFormer, ADE20K classes, MIT licence). Run before the hold-out split so test views are scored without them too."
+
+[check]                  # what `loom doctor` and Sensorloom Studio's Setup screen verify
+imports = { gs = ["torch", "transformers"] }
+hint    = "Install in the Setup tab, or ./setup.sh (Windows: setup.ps1); new since 0.12."
+
+[entries.main]
+run     = "scene.py"
+runtime = "gs"
+inputs  = { dataset = "colmap_dataset" }
+outputs = { dataset = { type = "colmap_dataset", path = "dataset" } }
+
+[params.sky]
+type = "bool"
+default = false
+help = "Leave out the sky: not scored, and written to sky/, where gsplat keeps the scene empty (the other trainers only ignore it, which can leave floaters)."
+
+[params.movers]
+type = "bool"
+default = false
+help = "Leave out what usually moves: people, animals, cars, trucks, buses, vans, motorbikes, bicycles, boats, aircraft. By kind, not by movement: parked ones go too, and other moving things stay."
+
+[params.dilate_px]
+type = "int"
+default = 12
+help = "movers: grow each one by this many pixels (at full image size): hair, motion blur, shadow edge."
+
+[params.batch]
+type = "int"
+default = 4
+help = "Pictures per pass on the GPU (about 0.5 GB of graphics memory each)."
