@@ -81,6 +81,18 @@ inputs   = { splat = "train.splat", test = "split.test" }
 
 # ---- reconstruction options: GUI checkboxes ("Reconstruction options"); each one is only
 # --enable <node> / --set <node>.<param>=..., usable on the command line the same way.
+[[node]]
+id       = "mesh"
+module   = "optimize.collision_mesh"
+optional = true                      # option "mesh"
+inputs   = { splat = "train.splat", cameras = ["split.train", "clean.dataset", "people.dataset", "upright.dataset", "sfm.dataset"] }
+
+[[option]]
+id     = "mesh"
+label  = "Also make a collision mesh (.glb)"
+help   = "a simple surface that fits the splat, for collisions, floors and clicking in Unity and other 3D programs. A video has no real size: enter how high the camera was carried under Advanced, mesh, camera_height"
+enable = ["mesh"]
+
 [[option]]
 id    = "exposure"
 label = "Exposure compensation"

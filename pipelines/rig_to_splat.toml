@@ -122,6 +122,18 @@ optional = true
 enabled  = true                      # option "score", on by default
 inputs   = { splat = "train.splat", test = "split.test" }
 
+[[node]]
+id       = "mesh"
+module   = "optimize.collision_mesh"
+optional = true                      # option "mesh"
+inputs   = { splat = ["cleanup.splat", "train.splat"], cameras = ["depth.dataset", "split.train", "clean.dataset", "people.dataset", "upright.dataset", "rig_views.dataset"] }
+
+[[option]]
+id     = "mesh"
+label  = "Also make a collision mesh (.glb)"
+help   = "a simple surface that fits the splat, for collisions, floors and clicking in Unity and other 3D programs. In metres, like the recording"
+enable = ["mesh"]
+
 [[option]]
 id     = "score"
 label  = "Score on held-out views"

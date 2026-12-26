@@ -5,6 +5,9 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
 
 ## Unreleased
 
+- New option "Also make a collision mesh (.glb)": a simple coloured surface that fits the splat, for collisions and floors in
+  Unity and other 3D programs. `mesh.json` says how the splat is placed on it. For a video, `camera_height` gives it its
+  real size. Run setup again to use it.
 - **360 videos work in "Video to splat"**: they are recognised, cut into flat views and solved as one rig. Before, the run
   finished with a wrong scene and said nothing.
 - A warning when the cameras COLMAP found look wrong: a stretched lens, or many pictures that could not be placed.

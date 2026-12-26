@@ -1,0 +1,41 @@
+[module]
+id          = "optimize.collision_mesh"
+name        = "Collision mesh (.glb)"
+category    = "optimize"
+select      = "many"
+description = "Makes a simple surface of the scene as .glb, for collisions, floors and clicking in Unity and other 3D programs, next to the splat that shows how it looks. The splat's depth is drawn at the training cameras and merged into one surface. Works on any splat_ply."
+
+[check]                  # what `loom doctor` and Sensorloom Studio's Setup screen verify
+imports = { gs = ["torch", "plyfile", "scipy", "pycolmap", "skimage", "fast_simplification"] }
+hint    = "Install in the Setup tab, or ./setup.sh (Windows: setup.ps1); new since 0.12."
+
+[entries.main]
+run     = "mesh.py"
+runtime = "gs"
+inputs  = { splat = "splat_ply", cameras = "colmap_dataset" }
+outputs = { mesh = { type = "mesh_glb", path = "mesh.glb" }, place = { type = "json", path = "mesh.json" } }
+
+[params.camera_height]
+type = "float"
+default = 0.0
+help = "How high above the floor the camera was carried (m), e.g. 1.6: gives the mesh its real size, which a video alone does not have. 0 = keep the size as it is (right for sensor rigs and headsets, which measure in metres)."
+
+[params.triangles]
+type = "int"
+default = 100000
+help = "Triangles in the mesh. Fewer = faster collisions, coarser shape."
+
+[params.reach]
+type = "float"
+default = 0.0
+help = "How far from the cameras the surface goes, in the size of the scene. 0 = as far as most of what they see."
+
+[params.voxels]
+type = "int"
+default = 96
+help = "Millions of cells the space is divided into; more = finer surface, more memory (about 6 MB of graphics memory per million). On the CPU at most 16."
+
+[params.views]
+type = "int"
+default = 300
+help = "At most this many training views are used, evenly spread."

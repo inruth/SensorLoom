@@ -144,6 +144,7 @@ separate private repository, so your rig never ends up here.
 
 ## Documentation
 
+- [docs/UNITY.md](docs/UNITY.md): a splat with collisions in Unity
 - [docs/GUIDE.md](docs/GUIDE.md): repository layout, how modules are chosen, command-line usage
 - [docs/MODULES.md](docs/MODULES.md): the module contract, for adding trainers and other steps
 - [docs/RIGS.md](docs/RIGS.md): your own sensor rig from a rig file (no code)

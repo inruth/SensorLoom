@@ -46,6 +46,7 @@ pub fn check(kind: &str, path: &str) -> Option<String> {
             ok(has, "not a ros2bag (expected a .mcap, .db3 or ROS 1 .bag file, or the folder with it)")
         }
         "video" => ok(p.is_file() && VIDEO_EXT.contains(&sfx.as_str()), "not a video (expected one video file, e.g. .mp4)"),
+        "mesh_glb" => ok(p.is_file() && head(&p, 4) == b"glTF", "not a .glb file"),
         "point_cloud" | "splat_ply" => ok(p.is_file() && head(&p, 3) == b"ply", "not a .ply file"),
         "tum_trajectory" => ok(
             p.is_file() && !VIDEO_EXT.contains(&sfx.as_str()) && !IMAGE_EXT.contains(&sfx.as_str()) && sfx != "ply" && is_tum(&p),
