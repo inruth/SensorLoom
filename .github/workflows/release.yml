@@ -16,6 +16,9 @@ on:
 env:
   KEEP_RELEASES: 3
 
+permissions:
+  contents: read   # the automatic key may only read, unless a job says otherwise
+
 jobs:
   build:
     runs-on: ubuntu-latest

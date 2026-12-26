@@ -11,6 +11,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read   # the automatic key may only read, unless a job says otherwise
+
 jobs:
   checks:
     runs-on: ubuntu-latest
