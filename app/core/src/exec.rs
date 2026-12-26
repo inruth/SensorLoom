@@ -317,6 +317,7 @@ pub fn execute(job: &Job, cancel: &AtomicBool, echo: bool) -> std::result::Resul
     let max_attempts = 1 + if fitted { job.entry.retries } else { 0 };
     let mut attempt_no = 0;
     let (mut peak_ram, mut peak_vram) = (0u64, 0u64);
+    let mut last_log = String::new();
     let result = loop {
         attempt_no += 1;
         let mut changes = IndexMap::<String, String>::new();
@@ -404,8 +405,8 @@ pub fn execute(job: &Job, cancel: &AtomicBool, echo: bool) -> std::result::Resul
             attempts.push(J::Object(rec));
             break Ok(a);
         }
-        let tail = std::fs::read(&log_path).map(|t| attempt_tail(&t, before)).unwrap_or_default();
-        let oom = if fitted { crate::machine::classify_failure(&tail, a.rc, since) } else { None };
+        last_log = std::fs::read(&log_path).map(|t| attempt_tail(&t, before)).unwrap_or_default();
+        let oom = if fitted { crate::machine::classify_failure(&last_log, a.rc, since) } else { None };
         rec.insert("out_of".into(), json!(oom));
         attempts.push(J::Object(rec));
         st.update(false, &[("attempts", J::Array(attempts.clone()))]);
@@ -471,7 +472,10 @@ pub fn execute(job: &Job, cancel: &AtomicBool, echo: bool) -> std::result::Resul
         let last_oom = attempts.last().and_then(|x| x.get("out_of")).and_then(J::as_str).map(str::to_string);
         let err = match &last_oom {
             Some(r) => format!("exit {} (out of {}, after {} attempt(s))", a.rc, r.to_uppercase(), attempts.len()),
-            None => format!("exit {}", a.rc),
+            None => match crate::machine::advice(&last_log) {
+                Some(why) => format!("exit {}: {why}", a.rc),
+                None => format!("exit {}", a.rc),
+            },
         };
         done.extend([("state", json!("failed")), ("error", json!(err.clone()))]);
         st.update(false, &done);

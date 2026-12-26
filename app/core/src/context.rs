@@ -208,6 +208,11 @@ impl Context {
                 env.insert("TORCH_CUDA_ARCH_LIST".into(), arch);
             }
         }
+        if let Some(g) = crate::util::chosen_gpu().filter(|g| device == "cuda" && g.several && !line().is_empty()) {
+            // the one its settings, its memory and its compiled code are for: CUDA by itself takes the fastest
+            env.insert("CUDA_DEVICE_ORDER".into(), "PCI_BUS_ID".into());
+            env.insert("CUDA_VISIBLE_DEVICES".into(), g.uuid.clone());
+        }
         let mut merged: IndexMap<String, Table> = IndexMap::new();
         let base = load_runtimes_file(root)?;
         let local_rt = local.get("runtimes").and_then(Value::as_table).cloned().unwrap_or_default();

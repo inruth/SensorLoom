@@ -19,6 +19,11 @@ MIN_ALPHA = 1.0 / 255.0
 def _device():
     want = os.environ.get('LOOM_DEVICE', '')  # set by the platform module; empty = what is there
     if want == 'cuda' and not torch.cuda.is_available():
+        if torch.version.cuda:  # made for the GPU, so what is missing is the driver
+            raise SystemExit(
+                'PyTorch cannot use the NVIDIA graphics card. Usually its driver is too old: update it to 580 or newer and restart the computer '
+                '(nvidia-smi shows the version). To go on without the card, choose Run on: CPU (--platform cpu).'
+            )
         raise SystemExit(
             'this run is set to the GPU, but PyTorch sees none. Choose Run on: CPU (--platform cpu), or, if this machine has an NVIDIA GPU, '
             'run the setup (or the Windows installer) again: it may have been set up without one.'

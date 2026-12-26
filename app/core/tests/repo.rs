@@ -245,6 +245,18 @@ fn profile_by_name_then_vram() {
     ok("NVIDIA GeForce RTX 3090, 24576, 8.6", "rtx4090", "by VRAM");
     ok("NVIDIA RTX A6000, 49140, 8.6", "rtx4090", "by VRAM");
     ok("NVIDIA GeForce GTX 1660 Ti, 6144, 7.5", "rtx4060", "smallest profile");
+    // every RTX 40 and 50 card by the memory it has: laptop cards share a name with a desktop card that has more
+    for (cards, id) in [
+        ("4050 Laptop GPU, 6141|4060, 8188|4060 Ti, 8188|4070 Laptop GPU, 8188|5050, 8151|5060, 8151|5060 Ti, 8151|5070 Laptop GPU, 8151", "rtx4060"),
+        ("4070, 12282|4070 SUPER, 12282|4070 Ti, 12282|4080 Laptop GPU, 12282|5070, 12227|5070 Ti Laptop GPU, 12227", "vram12"),
+        ("4060 Ti, 16380|4070 Ti SUPER, 16376|4080, 16376|4090 Laptop GPU, 16376|5060 Ti, 16311|5070 Ti, 16303|5080 Laptop GPU, 16303", "vram16"),
+        ("4090, 24564|4090 D, 24564|5090 Laptop GPU, 24463|5090, 32607|5090 D, 32607", "rtx4090"),
+    ] {
+        for card in cards.split('|') {
+            let arch = if card.starts_with('4') { "8.9" } else { "12.0" };
+            assert_eq!(pick(&format!("NVIDIA GeForce RTX {card}, {arch}")).unwrap().0, format!("profiles.{id}"), "{card}");
+        }
+    }
     assert!(pick("Some GPU").unwrap_err().contains("no GPU profile matches \"Some GPU\""));
     assert!(pick("").unwrap_err().contains("no NVIDIA GPU found"));
     assert_eq!(pick_profile(&mods, "vram12", &|| unreachable!()).unwrap().1, "chosen");

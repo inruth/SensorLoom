@@ -61,15 +61,32 @@ local_lines=()   # what config/local.toml needs for non-default paths
 . "$ROOT/scripts/tools.sh"
 
 # ---- the graphics card
-gpu_name="$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | head -1 || true)"
-nvidia-smi >/dev/null 2>&1 || gpu_name=""
-old_gpu=0; driver_old=0
+# of several, the one the runner uses (choose_gpu in app/core/src/util.rs): the most memory among those CUDA 13 supports
+v="$(toml CUDA_VISIBLE_DEVICES)"; [ -z "$v" ] || export CUDA_VISIBLE_DEVICES="$v"   # goes before the shell's, as in a run
+gpu_name=""; arch=""; driver=""; old_gpu=0; driver_old=0; gpu_silent=0
+if gpus="$(nvidia-smi --query-gpu=uuid,driver_version,compute_cap,memory.total,name --format=csv,noheader,nounits 2>/dev/null)"; then
+  gpu="$(awk -F', ' -v set="${CUDA_VISIBLE_DEVICES+1}" -v visible="${CUDA_VISIBLE_DEVICES:-}" '
+    BEGIN { n = split(visible, v, /[ ,]+/); best = -1 }
+    { ok = !set
+      for (i = 1; i <= n; i++) if (v[i] == NR - 1 "" || v[i] ~ /^MIG-/ || (length(v[i]) > 4 && index($1, v[i]) == 1)) ok = 1
+      split($3, cap, "."); rank = $4 + ((cap[1] * 100 + cap[2] >= 705 || $3 !~ /^[0-9]/) ? 1e9 : 0)
+      if (ok && rank > best) { best = rank; line = $0 } }
+    END { print line }' <<< "$gpus")"
+  IFS=, read -r gpu_uuid driver arch gpu_mib gpu_name <<< "${gpu//, /,}"
+  if [ -n "$gpu_name" ] && [ "$(wc -l <<< "$gpus")" -gt 1 ] && [[ "${CUDA_VISIBLE_DEVICES:-}" != *MIG-* ]]; then export CUDA_VISIBLE_DEVICES="$gpu_uuid"; fi
+fi
 if [ -n "$gpu_name" ]; then
-  arch="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -1)"
-  driver="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -1)"
   if [[ "$arch" =~ ^[0-9]+\.[0-9]+$ ]] && [ "$(printf '%s\n' "$arch" 7.5 | sort -V | head -1)" != 7.5 ]; then old_gpu=1; fi
   if [ "${driver%%.*}" -lt 580 ] 2>/dev/null; then driver_old=1; fi
+elif [ -z "${CUDA_VISIBLE_DEVICES+1}" ]; then   # there is a card, but its driver does not work
+  for d in /sys/bus/pci/devices/*; do
+    [[ "$(cat "$d/vendor" 2>/dev/null)" = 0x10de && "$(cat "$d/class" 2>/dev/null)" = 0x03* ]] && gpu_silent=1
+  done
 fi
+silent_gpu() {
+  echo "There is an NVIDIA card in this computer, but its driver does not answer (nvidia-smi). Install or update the"
+  echo "driver (580 or newer; an RTX 50 card needs the one with \"open\" in its name), restart, and run this again."
+}
 
 # ---- what was chosen before: the answers to start from, and what an update sets up again
 before="$ROOT/config/setup-options"; had=" $(cat "$before" 2>/dev/null || true) "
@@ -91,8 +108,9 @@ yesno() {   # yesno QUESTION Y|N: the default is what Enter answers
 apt_install() {   # apt_install PACKAGE "WHAT IS MISSING": asks, then installs it; the caller checks if it is there now
   [ "$ask" = 1 ] && command -v apt-get >/dev/null || return 0
   yesno "$2 Install it now (sudo apt-get install $1; asks for your password)?" Y || return 0
-  sudo apt-get update <&3 || true   # a new system may not have the package lists yet, or old ones
-  sudo apt-get install -y "$1" <&3 || true
+  local sudo=sudo; [ "$(id -u)" != 0 ] || sudo=""   # a container may not have it
+  $sudo apt-get update <&3 || true   # a new system may not have the package lists yet, or old ones
+  $sudo apt-get install -y "$1" <&3 || true
 }
 was() { if had "$1"; then echo Y; else echo N; fi; }
 [ "$ask" = 1 ] && [ -t 1 ] && { exec 3</dev/tty; } 2>/dev/null || ask=0
@@ -100,7 +118,7 @@ if [ "$ask" = 1 ]; then
   printf '\nSensorloom setup\n\n'
   if [ -z "$gpu_name" ]; then
     echo "Graphics card:  no NVIDIA card found. The processor is used: slower, with smaller pictures."
-    echo "                (There is one? Install its driver first, restart, and run this again.)"
+    if [ "$gpu_silent" = 1 ]; then silent_gpu; else echo "                (There is one? Install its driver first, restart, and run this again.)"; fi
   elif [ "$old_gpu" = 1 ]; then
     echo "Graphics card:  $gpu_name is too old (GTX 16 / RTX 20 series or newer). The processor is used."
   else
@@ -132,9 +150,12 @@ mkdir -p "$ROOT/config" && echo "${opts[*]}${dirs[*]:+ ${dirs[*]}}" > "$before"
 
 # ---- preflight
 step "Checking the basics"
+[ "$(uname -m)" = x86_64 ] || fail "this is a $(uname -m) computer; Sensorloom needs a 64-bit Intel or AMD one (x86_64)"
+unset PYTHONHOME PYTHONPATH   # another program's Python would get in the way of the environments
 command -v curl >/dev/null || fail "curl not found. Install it first: sudo apt install curl"
 if [ "$cpu" = 0 ] && [ -z "$gpu_name" ]; then
   echo "No NVIDIA GPU found (nvidia-smi): setting up for the CPU. With a GPU, install its driver and run this again."
+  [ "$gpu_silent" = 0 ] || silent_gpu
   cpu=1
 elif [ "$cpu" = 0 ] && [ "$old_gpu" = 1 ]; then
   echo "$gpu_name is too old for CUDA 13 (it needs a GTX 16 / RTX 20 series card or newer): setting up for the CPU."
@@ -148,6 +169,17 @@ if [ "$cpu" = 1 ]; then
 else
   echo "GPU: $gpu_name, $arch"
   [ "$driver_old" = 0 ] || echo "note: NVIDIA driver $driver is too old for CUDA 13: training needs 580 or newer. Update it, then restart the computer."
+fi
+if [ "$cpu" = 0 ] && [[ "$venvs" = *" "* ]]; then
+  fail "the folder for the Python environments has a space in its name ($venvs), and the GPU code cannot be compiled there. Choose another: --venvs DIR"
+fi
+if [ ! -x "$venvs/3dgs/bin/python" ]; then   # first time
+  need=6; [ "$cpu" = 1 ] || need=$((15 + 12 * do_grut))
+  mkdir -p "$venvs"
+  for d in "$ROOT" "$venvs"; do
+    free="$(df -k --output=avail "$d" | tail -1)"
+    [ "$free" -ge $((need * 1048576)) ] || { echo "note: only $((free / 1048576)) GB free in $d; the setup needs about $need GB in all and may stop half way."; break; }
+  done
 fi
 if [ "$do_grut" = 1 ] && ! command -v git >/dev/null; then   # now, not after the long downloads
   apt_install git "Git is missing (3DGUT is downloaded with it)."
@@ -178,12 +210,36 @@ kind=gpu; [ "$cpu" = 0 ] || kind=cpu
 colmap_ok $kind || get_colmap $kind
 PATH="$ROOT/tools/bin:$PATH" command -v ffmpeg >/dev/null || get_ffmpeg
 base_path="$PATH"
+grut_other_card=0
+grut_ready() {   # complete, and the version this Sensorloom wants: its installer builds for many minutes each time
+  [ "$(git -C "$grut_dir" rev-parse HEAD 2>/dev/null)" = "$GRUT_COMMIT" ] || return 1
+  "$grut_dir/.venv/bin/python" -c 'import torch, tinycudann, ppisp, fused_ssim' >/dev/null 2>&1 || return 1
+  # built for the card that is here now?
+  local said; said="$("$grut_dir/.venv/bin/python" -c 'import torch, fused_ssim; x = torch.rand(1, 3, 32, 32, device="cuda"); fused_ssim.fused_ssim(x, x)' 2>&1 || true)"
+  [[ "$said" != *"no kernel image"* ]] || { grut_other_card=1; return 1; }
+}
+# does this CUDA compiler take this computer's C++ compiler (a new distribution's can be too new)? 3DGUT: GCC 14 or older
+compiles() {
+  local t rc=0; t="$(mktemp -d)"
+  printf '#include <vector>\n__global__ void f(int *x) { *x = 1; }\nint main() { std::vector<int> v(1); return v[0]; }\n' > "$t/a.cu"
+  (cd "$t" && PATH="$1/bin:$PATH" "$1/bin/nvcc" ${CC:+-ccbin "$CC"} -std=c++20 -c a.cu -o a.o >/dev/null 2>&1) || rc=1
+  rm -rf "$t"
+  if [ "$rc" = 0 ] && [ "$do_grut" = 1 ] && [ "$(PATH="$1/bin:$PATH" "${CXX:-g++}" -dumpversion | cut -d. -f1)" -ge 15 ]; then
+    ls /usr/bin/g++-1[1-4] >/dev/null 2>&1 || grut_ready || rc=1
+  fi
+  return "$rc"
+}
 if [ "$cpu" = 0 ]; then
   if [ -z "$cuda" ]; then
     if [ -f "$ROOT/tools/cuda/sensorloom.txt" ]; then cuda="$ROOT/tools/cuda"   # as the runner chooses
     elif [ -x /usr/local/cuda-13.1/bin/nvcc ]; then cuda=/usr/local/cuda-13.1
     else cuda="$(ls -d /usr/local/cuda-13.* 2>/dev/null | sort -V | tail -1 || true)"; fi
-    if [ ! -x "$cuda/bin/nvcc" ] || [ "$cuda" = "$ROOT/tools/cuda" ] || ! command -v g++ >/dev/null; then get_cuda "$([ "$do_grut" = 0 ] || echo 3dgut)"; cuda="$ROOT/tools/cuda"; fi
+    if [ ! -x "$cuda/bin/nvcc" ] || [ "$cuda" = "$ROOT/tools/cuda" ] || ! command -v g++ >/dev/null || ! compiles "$cuda"; then
+      [[ "$ROOT" != *" "* ]] || fail "the CUDA compiler does not work in a folder with a space in its name. Move this folder, then run setup.sh again: $ROOT"
+      get_cuda "$([ "$do_grut" = 0 ] || echo 3dgut)"; cuda="$ROOT/tools/cuda"
+    fi
+  elif [ -x "$cuda/bin/nvcc" ] && command -v g++ >/dev/null && ! compiles "$cuda"; then
+    fail "the CUDA compiler in $cuda does not work with this computer's C++ compiler ($(g++ --version | head -1)). Leave out --cuda, or remove CUDA_HOME from config/local.toml, to have a fitting pair downloaded."
   fi
   [ -x "$cuda/bin/nvcc" ] || fail "no CUDA toolkit in $cuda (no bin/nvcc). Leave out --cuda to have NVIDIA's compiler downloaded."
   cuda_release="$("$cuda/bin/nvcc" --version | sed -n 's/.*release \([0-9.]*\).*/\1/p')"
@@ -224,10 +280,6 @@ grut_git() {   # git in its folder, again when the download breaks off
   done
   fail "could not download 3DGUT from GitHub; run this again"
 }
-grut_ready() {   # complete, and the version this Sensorloom wants: its installer builds for many minutes each time
-  [ "$(git -C "$grut_dir" rev-parse HEAD 2>/dev/null)" = "$GRUT_COMMIT" ] \
-    && "$grut_dir/.venv/bin/python" -c 'import torch, tinycudann, ppisp, fused_ssim' >/dev/null 2>&1
-}
 if [ "$do_grut" = 1 ] && grut_ready; then
   step "3DGUT: $grut_dir is up to date"
   [ "$grut_dir" = "$HOME/src/3dgrut" ] || local_lines+=("[env]" "THREEDGRUT_DIR = \"$grut_dir\"")
@@ -240,6 +292,8 @@ elif [ "$do_grut" = 1 ]; then
     git -C "$grut_dir" checkout -q "$GRUT_COMMIT"
   fi
   grut_git submodule update --init --recursive
+  # its installer would keep the parts compiled for the old card, and the card's version that the environment remembers
+  [ "$grut_other_card" = 0 ] || rm -rf "$grut_dir/.venv"
   # its installer takes 13.0 only, though any 13.x toolkit works with the cu130 torch it installs
   sed -i 's/^\( *\)13\.0\.2 | 13\.0 | 13)/\113 | 13.*)/' "$grut_dir/scripts/cuda_helper.sh"
   # Kaolin does not build with CUDA 13 on every system, and only 3dgrut's own demo viewer needs it
@@ -334,6 +388,9 @@ if [ "$icon" = yes ]; then
   else
     echo "The icon was not added (see above); everything else is set up. Try again with: app/desktop/install.sh"
   fi
+fi
+if [ "$cpu" = 0 ] && [ "$driver_old" = 1 ]; then
+  printf '\nIMPORTANT: update the NVIDIA driver (%s) to 580 or newer and restart the computer. Until then training does not start.\n' "$driver"
 fi
 cat <<EOF
 

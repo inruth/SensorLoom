@@ -100,28 +100,67 @@ pub fn write_json(path: &Path, v: &serde_json::Value) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
-/// First GPU name from nvidia-smi ("" if none).
+/// Name of the GPU that is used, from nvidia-smi ("" if none).
 pub fn gpu_name() -> String {
     GpuInfo::parse(&gpu_query()).name
 }
 
-/// `<name>, <memory MiB>, <compute cap>` of the first GPU (`LOOM_GPU` overrides), "" if none.
+/// `<name>, <memory MiB>, <compute cap>` of the GPU that is used (`LOOM_GPU` overrides), "" if none.
 /// Queried once per process.
 pub fn gpu_query() -> String {
-    if let Ok(g) = std::env::var("LOOM_GPU") {
-        return g;
-    }
-    static Q: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    std::env::var("LOOM_GPU").unwrap_or_else(|_| chosen_gpu().map(|g| g.line.clone()).unwrap_or_default())
+}
+
+/// The GPU that is used, of all that nvidia-smi lists.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChosenGpu {
+    pub uuid: String,
+    /// name, memory, compute capability as in `gpu_query`
+    pub line: String,
+    /// there are others: a step has to be told which one
+    pub several: bool,
+}
+
+pub fn chosen_gpu() -> Option<&'static ChosenGpu> {
+    static Q: std::sync::OnceLock<Option<ChosenGpu>> = std::sync::OnceLock::new();
     Q.get_or_init(|| {
-        crate::sys::quiet("nvidia-smi")
-            .args(["--query-gpu=name,memory.total,compute_cap", "--format=csv,noheader,nounits"])
+        let o = crate::sys::quiet("nvidia-smi")
+            .args(["--query-gpu=uuid,name,memory.total,compute_cap", "--format=csv,noheader,nounits"])
             .output()
             .ok()
-            .filter(|o| o.status.success())
-            .and_then(|o| String::from_utf8_lossy(&o.stdout).lines().next().map(|l| l.trim().to_string()))
-            .unwrap_or_default()
+            .filter(|o| o.status.success())?;
+        let visible = visible_in_local_toml().or_else(|| std::env::var("CUDA_VISIBLE_DEVICES").ok());
+        choose_gpu(&String::from_utf8_lossy(&o.stdout), visible.as_deref())
     })
-    .clone()
+    .as_ref()
+}
+
+/// CUDA_VISIBLE_DEVICES from [env] in config/local.toml, which goes before the shell's for every step.
+fn visible_in_local_toml() -> Option<String> {
+    let root = std::env::current_exe().ok().and_then(|p| find_root(&p)).or_else(|| find_root(&std::env::current_dir().ok()?))?;
+    let t: toml::Table = std::fs::read_to_string(root.join("config/local.toml")).ok()?.parse().ok()?;
+    t.get("env")?.get("CUDA_VISIBLE_DEVICES").map(crate::manifest::value_str)
+}
+
+/// The card with the most memory of those CUDA 13 supports; if there is none, of all. `visible`:
+/// CUDA_VISIBLE_DEVICES, if the user limits the choice (numbers as nvidia-smi counts, or UUIDs).
+/// setup.sh and setup.ps1 choose the same way: what they compile has to fit this card.
+pub fn choose_gpu(list: &str, visible: Option<&str>) -> Option<ChosenGpu> {
+    let all: Vec<(&str, &str)> = list.lines().filter_map(|l| l.trim().split_once(", ")).collect();
+    let mig = visible.is_some_and(|v| v.contains("MIG-")); // part of a card, which only CUDA can choose
+    let allowed =
+        |i: usize, uuid: &str| mig || visible.is_none_or(|v| v.split(',').map(str::trim).any(|x| x == i.to_string() || (x.len() > 4 && uuid.starts_with(x))));
+    let rank = |line: &str| {
+        let g = GpuInfo::parse(line);
+        (!g.too_old(), g.vram_mib.unwrap_or(0))
+    };
+    let mut best: Option<&(&str, &str)> = None;
+    for (_, g) in all.iter().enumerate().filter(|(i, g)| allowed(*i, g.0)) {
+        if best.is_none_or(|b| rank(g.1) > rank(b.1)) {
+            best = Some(g);
+        }
+    }
+    best.map(|(uuid, line)| ChosenGpu { uuid: uuid.to_string(), line: line.to_string(), several: all.len() > 1 && !mig })
 }
 
 /// A `gpu_query()` line taken apart; a bare GPU name is fine too (no memory, no arch).
@@ -172,6 +211,21 @@ pub fn find_root(start: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_largest_usable_gpu_is_used() {
+        let pick = |list: &str, visible: Option<&str>| choose_gpu(list, visible).map(|g| (g.uuid, g.several));
+        let two = "GPU-aaaa1, NVIDIA GeForce GTX 1080 Ti, 11264, 6.1\nGPU-bbbb2, NVIDIA GeForce RTX 4060, 8188, 8.9\nGPU-cccc3, NVIDIA GeForce RTX 5090, 32607, 12.0\n";
+        assert_eq!(pick(two, None), Some(("GPU-cccc3".into(), true)));
+        assert_eq!(pick(two, Some("1")), Some(("GPU-bbbb2".into(), true)));
+        assert_eq!(pick(two, Some("0,GPU-bbbb")), Some(("GPU-bbbb2".into(), true)), "the old one only if there is no other");
+        assert_eq!(pick(two, Some("-1")), None, "the user hides them all");
+        assert_eq!(pick(two, Some("")), None, "so does an empty value");
+        assert_eq!(pick(two, Some("MIG-1234")), Some(("GPU-cccc3".into(), false)));
+        assert_eq!(pick("GPU-aaaa1, NVIDIA GeForce RTX 4060, 8188, 8.9\n", None), Some(("GPU-aaaa1".into(), false)));
+        assert_eq!(choose_gpu("GPU-x1234, NVIDIA GeForce RTX 5080, 16303, 12.0", None).unwrap().line, "NVIDIA GeForce RTX 5080, 16303, 12.0");
+        assert_eq!(pick("", None), None);
+    }
 
     #[test]
     fn floats_like_python() {

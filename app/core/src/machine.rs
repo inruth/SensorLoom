@@ -51,9 +51,14 @@ pub fn path() -> PathBuf {
     p
 }
 
-/// (name, total, used, free) MiB of the first GPU, if nvidia-smi works.
+/// (name, total, used, free) MiB of the GPU that is used, if nvidia-smi works.
 pub fn gpu() -> Option<(String, u64, u64, u64)> {
-    let o = crate::sys::quiet("nvidia-smi").args(["--query-gpu=name,memory.total,memory.used,memory.free", "--format=csv,noheader,nounits"]).output().ok()?;
+    let which = crate::util::chosen_gpu()?;
+    let o = crate::sys::quiet("nvidia-smi")
+        .args(["-i", which.uuid.as_str()])
+        .args(["--query-gpu=name,memory.total,memory.used,memory.free", "--format=csv,noheader,nounits"])
+        .output()
+        .ok()?;
     let line = String::from_utf8_lossy(&o.stdout).lines().next()?.to_string();
     let f: Vec<&str> = line.split(',').map(str::trim).collect();
     let n = |i: usize| f.get(i).and_then(|x| x.parse::<u64>().ok());
@@ -243,9 +248,36 @@ pub fn classify_failure(log_tail: &str, rc: i32, since_epoch: i64) -> Option<&'s
     None
 }
 
+/// What to do about a failure whose cause is this computer and not the run.
+pub fn advice(log_tail: &str) -> Option<String> {
+    let has = |xs: &[&str]| xs.iter().any(|x| log_tail.contains(x));
+    let s = if has(&["no kernel image is available"]) {
+        "the GPU code was compiled for another graphics card: run ./setup.sh again"
+    } else if has(&["NVIDIA driver on your system is too old", "CUDA driver version is insufficient"]) {
+        "the NVIDIA driver is too old: update it to 580 or newer and restart the computer"
+    } else if has(&["insufficient shared memory", "unable to allocate shared memory", "unable to write to file </torch_"]) {
+        "this container has too little shared memory: start it with --shm-size=8g or more"
+    } else if has(&["No space left on device", "There is not enough space on the disk"]) {
+        "the disk is full"
+    } else {
+        return None;
+    };
+    Some(crate::sys::setup_hint(s))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::classify_failure;
+    use super::{advice, classify_failure};
+
+    #[test]
+    fn advice_for_problems_of_the_computer() {
+        let a = |s: &str| advice(s).unwrap_or_default();
+        assert!(a("RuntimeError: CUDA error: no kernel image is available for execution on the device").contains("another graphics card"));
+        assert!(a("RuntimeError: The NVIDIA driver on your system is too old (found version 12080)").contains("580"));
+        assert!(a("OSError: [Errno 28] No space left on device").contains("disk is full"));
+        assert!(a("RuntimeError: unable to write to file </torch_12_34_0>: No space left on device (28)").contains("shared memory"));
+        assert_eq!(advice("ValueError: bad input"), None);
+    }
 
     #[test]
     fn cuda_out_of_memory() {

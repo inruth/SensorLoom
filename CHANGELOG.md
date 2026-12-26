@@ -23,6 +23,22 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
 - Fixed a CUDA 13 toolkit in another folder than `/usr/local/cuda-13.1` not being on the PATH of a run.
 - **RTX 50 series**: Inria 3DGS and gsplat are checked to compile for these cards (CUDA 13), and `--profile auto`
   picks settings by their memory, up to the 32 GB of an RTX 5090. `./setup.sh` says when the NVIDIA driver is too old for CUDA 13.
+- **Windows without developer tools**: the app, PyTorch and COLMAP start on a new Windows. Before, they needed Microsoft's
+  Visual C++ runtime to be installed.
+- Windows: photos and recordings in folders with letters such as é or 木 in their name work. If the user name has such letters,
+  Sensorloom installs to `C:\sensorloom`. The N editions of Windows work without the Media Feature Pack.
+- `setup.ps1` notices a graphics driver that does not work, and repeats at the end what is left to do. Running it again after a
+  new card or driver, or after `-Cpu`, repairs the installation. `install.ps1` says when the setup did not finish, and goes on
+  with it when run again.
+- **Several NVIDIA cards in one computer**: the one with the most memory (of those CUDA 13 supports) is used everywhere: for the
+  settings, the memory limits, the compiled code and the training. Before, these could each take another card. `CUDA_VISIBLE_DEVICES` limits the choice.
+- **Test for your graphics card**: `scripts/test_gpu.py` tries COLMAP and every trainer, and writes a short report without names or
+  folders. `scripts/test-gpu.sh` does the same on a computer that has nothing installed yet, such as a rented one.
+- Setup on Linux: works with a C++ compiler that is too new for CUDA (it downloads a fitting one), says when there is an NVIDIA card
+  whose driver does not answer, builds 3DGUT again after a change of the graphics card, warns when the disk is too small, and works
+  as root without sudo.
+- A run that fails because of the computer says what to do: code compiled for another card, an old driver, a full disk, or too
+  little shared memory in a container.
 - **Older NVIDIA cards** (GTX 10 series and before), which CUDA 13 no longer supports: setup and new runs use the
   processor and say so, instead of failing. `setup.ps1` also says when the NVIDIA driver is too old, like `setup.sh`.
 - **Lining up the pictures of a video (COLMAP) is faster**: 38 to 46 % less time in the mapping step on 114 to 575
