@@ -78,11 +78,16 @@ fn rig_runs_are_scored_unless_switched_off() {
         [("bag", d.clone()), ("rig", root().join("rigs/examples/smapper-light.toml"))].map(|(k, v)| (k.into(), v.display().to_string())).into_iter().collect();
     let on = |r: &Request| {
         let p = plan_with_gpu(&mods, r, &|| "RTX 4060".into()).unwrap();
-        ["split", "render", "eval"].map(|id| p.nodes.iter().any(|n| n.id == id && n.job.is_some()))
+        ["split", "render", "eval", "fog"].map(|id| p.nodes.iter().any(|n| n.id == id && n.job.is_some()))
     };
-    assert_eq!(on(&r), [true; 3]);
+    assert_eq!(on(&r), [true; 4]);
+    r.disable = ["split", "render", "eval", "fog"].map(String::from).to_vec();
+    assert_eq!(on(&r), [false; 4]);
+    // as in the docs, and in runs recorded before there was a fog score; the app names what is on, too
     r.disable = ["split", "render", "eval"].map(String::from).to_vec();
-    assert_eq!(on(&r), [false; 3]);
+    assert_eq!(on(&r), [false; 4]);
+    r.enable = vec!["fog".into()];
+    assert_eq!(on(&r), [false; 4]);
     std::fs::remove_dir_all(&d).unwrap();
 }
 

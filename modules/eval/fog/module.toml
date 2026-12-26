@@ -1,0 +1,31 @@
+[module]
+id          = "eval.fog"
+name        = "Fog score"
+category    = "eval"
+select      = "many"
+description = "How much of the picture is hidden by Gaussians hanging in front of everything that was reconstructed, at the held-out cameras and one step beside them (right, left, up, closer, back). Held-out photos lie on the camera path, where such fog can go unseen: PSNR does not show it. Needs no LiDAR and no photos of the moved views."
+
+[check]                  # what `loom doctor` and Sensorloom Studio's Setup screen verify
+imports = { gs = ["torch", "gsplat", "plyfile", "pycolmap"] }
+hint    = "./setup.sh"
+
+[entries.main]
+run     = "fog.py"
+runtime = "gs"
+inputs  = { splat = "splat_ply", test = "colmap_dataset" }
+outputs = { report = { type = "report", path = "." } }
+
+[params.step]
+type    = "float"
+default = 0.4
+help    = "How far to step aside, as a share of the usual distance between the cameras and the first surface."
+
+[params.width]
+type    = "int"
+default = 240
+help    = "Render width (px). Fog is large and soft: small pictures are enough."
+
+[params.foggy]
+type    = "float"
+default = 0.2
+help    = "A position counts as foggy when this share of its picture is hidden."

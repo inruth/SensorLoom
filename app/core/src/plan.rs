@@ -207,7 +207,14 @@ pub fn plan_with_gpu(mods: &Modules, req: &Request, gpu: &dyn Fn() -> String) ->
             key: None,
             shared: None,
         };
-        if n.optional && (req.disable.contains(&n.id) || (!req.enable.contains(&n.id) && !n.enabled)) {
+        // a step that is on by default goes with the steps it needs: switching those off is enough
+        // (a run recorded before the step existed names only them)
+        let there = |r: &String| match r.strip_prefix('$') {
+            Some(x) => ext.contains_key(x),
+            None => outputs.contains_key(r) || !ids.contains(&r.split('.').next().unwrap()),
+        };
+        let without = n.enabled && n.inputs.iter().any(|(k, refs)| entry.inputs.get(k).is_some_and(|i| !i.ends_with('?')) && !refs.iter().any(there));
+        if n.optional && (without || req.disable.contains(&n.id) || (!req.enable.contains(&n.id) && !n.enabled)) {
             pn.state = "disabled".into();
             nodes.push(pn);
             continue;

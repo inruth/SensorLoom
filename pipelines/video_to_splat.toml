@@ -66,13 +66,19 @@ module   = "eval.masked_metrics"
 optional = true
 inputs   = { renders = "render.renders", test = "split.test" }
 
+[[node]]
+id       = "fog"
+module   = "eval.fog"
+optional = true
+inputs   = { splat = "train.splat", test = "split.test" }
+
 # ---- reconstruction options: GUI checkboxes ("Reconstruction options"); each one is only
 # --enable <node> / --set <node>.<param>=..., usable on the command line the same way.
 [[option]]
 id     = "score"
 label  = "Score on held-out views"
-help   = "keep some frames out of training, render them and report PSNR / SSIM / LPIPS"
-enable = ["split", "render", "eval"]
+help   = "keep some frames out of training, render them and report PSNR / SSIM / LPIPS, and fog beside the path"
+enable = ["split", "render", "eval", "fog"]
 
 [[option]]
 id    = "exposure"

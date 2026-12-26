@@ -156,3 +156,9 @@ help = "freespace_weight: a ray is free up to this many metres (+3 % of the dept
 type = "int"
 default = 2
 help = "freespace_weight: a voxel is free when at least this many views' rays passed through it (and none ended in or next to it)."
+
+[params.remove_fog]
+type = "bool"
+default = false
+help = "Remove fog while training: big soft Gaussians close to the cameras that no reconstructed point supports. They match the photos but hide the scene from one step aside (lib/loom_fog.py)."
+

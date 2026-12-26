@@ -67,6 +67,12 @@ module   = "eval.masked_metrics"
 optional = true
 inputs   = { renders = "render.renders", test = "split.test" }
 
+[[node]]
+id       = "fog"
+module   = "eval.fog"
+optional = true
+inputs   = { splat = "train.splat", test = "split.test" }
+
 # ---- reconstruction options: GUI checkboxes ("Reconstruction options"); each one is only
 # --enable <node> / --set <node>.<param>=..., usable on the command line the same way.
 [[option]]

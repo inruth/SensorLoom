@@ -24,6 +24,10 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
   old way.
 - The mapping step shows its progress (pictures placed). COLMAP's "Linear solver failure" and "Matrix not positive
   definite" warnings, which are normal and looked like an error, are summed up in one line.
+- **Fog score**: a scored run also measures how much of the picture is hidden by fog, on the camera path and one step
+  beside it, and Compare shows it. Fog is big soft Gaussians hanging near the cameras: from the path they look like sky or
+  wall, so PSNR does not show them.
+- gsplat can **remove fog while training** (`remove_fog`).
 - `./setup.sh` asks at the end whether to add Sensorloom Studio to the app menu and the Desktop (`--desktop` and
   `--no-desktop` answer beforehand).
 - **Memory in New run**: shows the memory free now and what it means for this run (full-size pictures, smaller ones, or

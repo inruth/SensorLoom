@@ -57,11 +57,17 @@ module   = "eval.masked_metrics"
 optional = true                      # option "score"
 inputs   = { renders = "render.renders", test = "split.test" }
 
+[[node]]
+id       = "fog"
+module   = "eval.fog"
+optional = true                      # option "score"
+inputs   = { splat = "train.splat", test = "split.test" }
+
 [[option]]
 id     = "score"
 label  = "Score on held-out views"
-help   = "keep some photos out of training, render them and report PSNR / SSIM / LPIPS"
-enable = ["split", "render", "eval"]
+help   = "keep some photos out of training, render them and report PSNR / SSIM / LPIPS, and fog beside the path"
+enable = ["split", "render", "eval", "fog"]
 
 [[option]]
 id    = "exposure"

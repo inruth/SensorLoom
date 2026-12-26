@@ -16,7 +16,7 @@ modules/
 │               people_masks  lidar_depth                   colmap_dataset (+ point_cloud) -> colmap_dataset
 ├── trainers/   inria3dgs  3dgut  gsplat    select: one     colmap_dataset -> splat_ply
 ├── optimize/   lidar_floater_cleanup       select: many    splat_ply -> splat_ply
-├── eval/       masked_metrics              select: many    renders + test set -> report
+├── eval/       masked_metrics  fog         select: many    renders or splat + test set -> report
 │               offpath                                     splat + LiDAR map + test set -> off-path report
 └── fusion/     _template (+ your rigs)     select: one     sensor-rig-specific bag -> colmap_dataset + point_cloud
 ```
@@ -252,6 +252,17 @@ The app asks the same `fit` script before a run starts, twice: with the memory f
 `loom_fit.dataset_images`, which also reads `LOOM_FIT_IMAGES="<count> <width> <height>"` for a dataset that is
 not there yet.
 
+## Fog
+
+Training only has to match the photos, so sky or a plain wall can end up as a soft curtain just in front of a camera.
+Held-out photos lie on the same path and do not show it. `lib/loom_fog.py` holds what is known about it:
+
+- `eval.fog` draws only what is nearer than half the distance of the first reconstructed point in view, at every held-out
+  camera and one step right, left, up, closer and back. The share of the picture it covers is the score. Close
+  surfaces without any reconstructed point count too: compare runs of one recording with each other.
+- `remove_fog` (gsplat) removes, every 250 iterations up to 80 % of training, Gaussians near the cameras that look large
+  from there and have no reconstructed point in or near them. Removing them after training instead leaves holes where they
+  stood in for the sky.
 
 ## Status, run record, stopping
 

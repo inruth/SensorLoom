@@ -77,11 +77,18 @@ optional = true
 enabled  = true                      # option "score", on by default
 inputs   = { renders = "render.renders", test = "split.test" }
 
+[[node]]
+id       = "fog"
+module   = "eval.fog"
+optional = true
+enabled  = true                      # option "score", on by default
+inputs   = { splat = "train.splat", test = "split.test" }
+
 [[option]]
 id     = "score"
 label  = "Score on held-out views"
-help   = "keep every 8th moment out of training and compare it with the render (PSNR, SSIM, LPIPS)"
-enable = ["split", "render", "eval"]
+help   = "keep every 8th moment out of training and compare it with the render (PSNR, SSIM, LPIPS), and look for fog beside the path"
+enable = ["split", "render", "eval", "fog"]
 
 [[option]]
 id     = "depth"

@@ -34,6 +34,8 @@ from common import load_cameras, load_image, save_ply, SH_C0
 from colmap_io import read_ply_points
 from loom_raster import DEVICE as dev, knn_dist2, rasterization, ssim
 from gsplat.strategy import MCMCStrategy, DefaultStrategy
+from gsplat.strategy.ops import remove
+import loom_fog
 
 P = lambda k: E[f'LOOM_P_{k.upper()}']
 ITERS, MW = int(P('iterations')), int(P('max_width'))
@@ -47,6 +49,7 @@ MODEL = os.path.join(OUT, 'model')
 CK_EVERY, START = int(P('checkpoint_every')), P('start_checkpoint')
 EXPO, POSE, DEPTH_W = P('exposure') == '1', P('pose_opt') == '1', float(P('depth_weight'))
 FREE_W = float(P('freespace_weight'))
+FOG, fogged = P('remove_fog') == '1', 0
 torch.manual_seed(0)
 np.random.seed(0)
 
@@ -129,6 +132,10 @@ if FREE_W > 0:
     )
 rgb = torch.tensor(np.asarray(rgb), dtype=torch.float32, device=dev)
 rgb = rgb / 255.0 if rgb.max() > 1.5 else rgb
+known = xyz  # reconstructed points: what fog is told from (lib/loom_fog.py)
+if FOG:
+    fog_reach = loom_fog.reach(xyz.cpu().numpy().astype(np.float64), cams)
+    print(f'fog: removed while training within {fog_reach:.2f} of the cameras')
 d2 = knn_dist2(xyz).clamp_min(1e-7)
 N = len(xyz)
 K_SH = (SH_DEG + 1) ** 2
@@ -264,6 +271,13 @@ for step in range(first, ITERS):
         strategy.step_post_backward(splats, opt, state, step, info, lr=opt['means'].param_groups[0]['lr'])
     else:
         strategy.step_post_backward(splats, opt, state, step, info, packed=False)
+    # not in the last fifth: what fog stood in for has to be learned where it belongs
+    if FOG and step >= 500 and step % 250 == 0 and step < 0.8 * ITERS:
+        with torch.no_grad():
+            fog = loom_fog.is_fog(splats['means'], torch.exp(splats['scales']).max(-1).values, centers, known, fog_reach)
+        if fog.any():
+            fogged += int(fog.sum())
+            remove(params=splats, optimizers=opt, state=state if STRAT == 'default' else {}, mask=fog)  # mcmc keeps nothing per Gaussian
     if step % 100 == 0 or step == ITERS - 1:
         loom.progress(step + 1, ITERS, 'it')
     if E.get('LOOM_DEBUG') and step % 250 == 0:
@@ -288,6 +302,8 @@ for step in range(first, ITERS):
         )
 
 loom.stage('export')
+if FOG:
+    loom.metric('fog_removed', fogged)
 sp = {k: v.detach() for k, v in splats.items()}
 torch.save({'splats': sp, 'step': ITERS, 'sh_degree': SH_DEG, 'max_width': MW}, os.path.join(MODEL, 'ckpt.pt'))
 save_ply(os.path.join(OUT, 'splat.ply'), sp)
