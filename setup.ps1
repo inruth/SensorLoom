@@ -302,7 +302,7 @@ if ($ownFfmpeg) {
     Step "ffmpeg -> $ff"
     New-Item -ItemType Directory -Force $ff | Out-Null
     # copied by Python: a path with accents does not survive the way through PowerShell 5.1
-    Run $py -c 'import imageio_ffmpeg, shutil, sys; shutil.copyfile(imageio_ffmpeg.get_ffmpeg_exe(), sys.argv[1])' (Join-Path $ff 'ffmpeg.exe')
+    Run $py -c 'import glob, imageio_ffmpeg, os, shutil, sys; shutil.copyfile(glob.glob(os.path.join(os.path.dirname(imageio_ffmpeg.__file__), sys.argv[1]))[0], sys.argv[2])' 'binaries/ffmpeg*.exe' (Join-Path $ff 'ffmpeg.exe')
   }
 }
 
