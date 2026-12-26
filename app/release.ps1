@@ -34,6 +34,10 @@ if ($Wheels) {
   New-Item -ItemType Directory (Join-Path $stage 'wheels') | Out-Null
   Copy-Item (Join-Path $Wheels 'gsplat-*.whl') (Join-Path $stage 'wheels')
 }
+# a new Windows does not have Microsoft's Visual C++ runtime: it has to be inside (app\.cargo\config.toml)
+foreach ($f in 'loom-studio.exe', 'loom-cli.exe', 'loom_raster.dll') {
+  if ([Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes((Join-Path $stage "bin\$f"))) -match '(?i)(vcruntime|msvcp)140\w*\.dll') { throw "$f needs $($Matches[0]): it was not built with app\.cargo\config.toml" }
+}
 $commit = (& git -C $root rev-parse HEAD)
 $built = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
 [IO.File]::WriteAllText((Join-Path $stage 'VERSION'), "$version`ncommit $commit`nbuilt $built on Windows x86_64`n")

@@ -127,8 +127,24 @@ jobs:
       - run: .github/annotate.sh .github/test-linux-bundle.sh "$PWD"/dl/*.tar.gz
         shell: bash
 
+  clean-windows:   # the Windows bundle where nothing is installed, no Visual C++ runtime either
+    needs: windows
+    runs-on: windows-2022
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-windows
+          path: dl
+      - run: scripts/get-sample.sh
+      - run: .github/annotate.sh powershell -NoProfile -ExecutionPolicy Bypass -File .github/test-clean-windows.ps1 -Zip "$(ls dl/*.zip)" -Photos data/in/sample-tree
+
   publish:
-    needs: [build, ubuntu, windows]
+    needs: [build, ubuntu, windows, clean-windows]
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:

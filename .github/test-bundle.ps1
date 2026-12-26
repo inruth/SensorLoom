@@ -4,6 +4,7 @@ $ProgressPreference = 'SilentlyContinue'
 $zip = (Get-ChildItem app\dist\*.zip | Select-Object -First 1).FullName
 $dir = Join-Path $env:RUNNER_TEMP 'sl'
 scripts\install.ps1 -Zip $zip -Dir $dir -NoSetup -NoShortcut
+if (-not (Test-Path "$dir\config\setup-unfinished")) { throw 'FAILED: a setup that was not done is not remembered' }
 Set-Content "$dir\data\mine.txt" 'x'
 scripts\install.ps1 -Zip $zip -Dir $dir -NoSetup -Update
 scripts\install.ps1 -Dir $dir -Rollback

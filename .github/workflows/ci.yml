@@ -1,7 +1,8 @@
 # Build and test on every push and pull request, inside Ubuntu 22.04 (the oldest glibc the
 # release binaries support), with a dry-run of every pipeline through bin/loom; job checks: Rust and
 # Python formatting, Python lint and the Python tests; job cpu: setup without a GPU and a short real
-# training on Linux and Windows. Windows with a GPU is only built, not run (no GPU on the runners).
+# training on Linux and Windows; job clean-windows: the same with the bundle on a Windows that has nothing
+# installed. Windows with a GPU is only built, not run (no GPU on the runners).
 name: CI
 
 on:
@@ -141,6 +142,10 @@ jobs:
         if: runner.os == 'Linux'
         run: .github/annotate.sh ./setup.sh --cpu --rig
 
+      - name: What setup.ps1 decides on other computers
+        if: runner.os == 'Windows'
+        run: .github/annotate.sh powershell -NoProfile -ExecutionPolicy Bypass -File .github/test-setup.ps1
+
       # Windows PowerShell 5.1, the one every Windows has
       - name: Set up (setup.ps1 -Rig)
         if: runner.os == 'Windows'
@@ -212,3 +217,22 @@ jobs:
             app/dist/*.zip
             app/dist/*-setup.exe
           retention-days: 7
+
+  # GitHub's Windows brings the Visual C++ runtime, Python and compilers: without them only in a container
+  clean-windows:
+    needs: cpu
+    if: ${{ !cancelled() }}   # the bundle can be there although something else failed
+    runs-on: windows-2022     # has Docker, and is the Windows of the container
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-bundle
+          path: dl
+      - run: scripts/get-sample.sh
+      - name: The bundle on a Windows without anything
+        run: .github/annotate.sh powershell -NoProfile -ExecutionPolicy Bypass -File .github/test-clean-windows.ps1 -Zip "$(ls dl/*.zip)" -Photos data/in/sample-tree

@@ -14,7 +14,7 @@ AppVerName=Sensorloom Studio {#Version}
 AppPublisher=Sensorloom
 AppPublisherURL=https://github.com/inruth/SensorLoom
 VersionInfoVersion={#Numbers}
-DefaultDirName={%USERPROFILE}\sensorloom
+DefaultDirName={code:DefaultDir}
 DefaultGroupName=Sensorloom
 DisableProgramGroupPage=yes
 DisableDirPage=no
@@ -63,6 +63,19 @@ Filename: "{app}\bin\loom-studio.exe"; WorkingDir: "{app}"; Description: "Start 
 [Code]
 var
   DeleteData: Boolean;
+
+{ OpenCV and others cannot open files in a folder with letters like e-acute: not in the home folder of such a name }
+function DefaultDir(Param: String): String;
+var
+  I: Integer;
+begin
+  Result := ExpandConstant('{%USERPROFILE}\sensorloom');
+  for I := 1 to Length(Result) do
+    if Ord(Result[I]) > 127 then begin
+      Result := ExpandConstant('{sd}\sensorloom');
+      Exit;
+    end;
+end;
 
 function HasParam(Name: String): Boolean;
 var

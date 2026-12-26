@@ -168,7 +168,7 @@ impl Updater {
                 if let Some(ok) = task.poll() {
                     let tail = task::tail(&task.log, 5).join("\n");
                     // the new version is in place, but a part of it is not
-                    if ok && tail.contains("setup.sh did not finish") {
+                    if ok && tail.contains(" did not finish: run it again") {
                         self.last_error = Some(format!("updated, but setup did not finish (log: {}): press Install below", task.log.display()));
                     }
                     self.state = if ok {
