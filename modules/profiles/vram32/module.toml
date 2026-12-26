@@ -1,0 +1,29 @@
+[module]
+id          = "profiles.vram32"
+name        = "32 GB (RTX 5090), more detail"
+category    = "profiles"
+select      = "one"
+device      = "cuda"
+description = "32 GB GPU (RTX 5090 class). Uses the memory for detail: 2560 px training width and more Gaussians, images on the GPU. Training takes longer than with the 24 GB profile. Not tested on a 32 GB card yet, so auto does not pick it."
+
+# No [gpu] table: only used when chosen (--profile vram32). Once tested, add match = "5090" and
+# vram_mib = 32607. The fit scripts still lower what does not fit; Quality "Sharper" makes it 3840 px.
+[overrides."trainers.inria3dgs"]
+data_device            = "cuda"
+max_width              = 2560
+densify_until_iter     = 15000
+densify_grad_threshold = 0.00014
+
+[overrides."trainers.3dgut"]
+max_width = 2560               # its images stay in host RAM
+
+[overrides."trainers.gsplat"]
+max_width   = 2560
+data_device = "cuda"
+cap_max     = 6000000
+grow_grad2d = 0.00014
+
+[entries.main]
+run     = "../../platform/cuda13/check.py"
+runtime = "system"
+outputs = {}

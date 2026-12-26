@@ -43,6 +43,8 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
 - gsplat stops adding Gaussians when the graphics memory is full, instead of running out and starting again.
 - gsplat and Inria 3DGS need much less memory (RAM) to save a splat: 3.6 instead of 11.3 GB at the peak of a headset
   recording with 3 million Gaussians. Large splats could stop a computer with 16 GB at the very end of the training.
+- **Profile for 32 GB cards** (`vram32`): uses the memory for larger pictures (2560 px) and more Gaussians. Training takes longer.
+  Choose it in New run or with `--profile vram32`; `auto` does not pick it until it has been tested on such a card.
 - gsplat starts from fewer points when a recording has more than the graphics memory, or File size, allows. Before, the limit
   only stopped it from adding more.
 - Old runs work after the Sensorloom folder was moved: Load into New run and Try again find the recording, rig file

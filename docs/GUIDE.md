@@ -97,7 +97,7 @@ bin/loom pipeline pipelines/ros2bag_to_splat.toml --input bag=data/in/my_bag \
 bin/loom pipeline local/pipelines/myrig.toml --input bag=data/in/my_rig_bag --enable depth
 ```
 
-Common flags: `--profile auto|rtx4060|vram12|vram16|rtx4090`, `--select <category>=<module>`,
+Common flags: `--profile auto|rtx4060|vram12|vram16|rtx4090|vram32`, `--select <category>=<module>`,
 `--set <node>.<param>=<value>`, `--preset <name>`, `--enable <optional node>`,
 `--disable <node>` (one that is on by default), `--name <run>`, `--from <node>` (resume),
 `--control quality=draft|standard|sharp`, `--control size=small|normal|large`, `--preview` (short training on small pictures),

@@ -396,3 +396,17 @@ fn the_command_line_says_the_same() {
     let a = r.to_args().join(" ");
     assert!(a.contains("--control quality=draft") && a.contains("--preview") && a.contains("--fresh"), "{a}");
 }
+
+#[test]
+fn the_profile_for_32_gb_is_only_used_when_chosen() {
+    let mods = Modules::load(&root()).unwrap();
+    let gpu = || "NVIDIA GeForce RTX 5090, 32607, 12.0".to_string();
+    let width = |want: &str| {
+        let r = Request { profile: Some(want.into()), ..req("video_to_splat.toml", &[("trainers", "gsplat")], &[], &[]) };
+        let p = plan_with_gpu(&mods, &r, &gpu).unwrap();
+        let env = &p.nodes.iter().find(|n| n.id == "train").unwrap().job.as_ref().unwrap().env;
+        (p.ctx.profile.id.clone(), env["LOOM_P_MAX_WIDTH"].clone())
+    };
+    assert_eq!(width("auto"), ("profiles.rtx4090".into(), "1920".into()));
+    assert_eq!(width("vram32"), ("profiles.vram32".into(), "2560".into()));
+}

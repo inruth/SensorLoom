@@ -8,7 +8,7 @@ to know what is inside a module.
 ```
 modules/
 ├── platform/   cuda13  cpu                 select: one     toolchain + Python runtimes built for it
-├── profiles/   rtx4060 vram12 vram16 rtx4090 cpu  one     GPU profile (8/12/16/24 GB) or CPU; only the chosen one is loaded
+├── profiles/   rtx4060 vram12 vram16 rtx4090 vram32 cpu  one  GPU profile (8/12/16/24/32 GB) or CPU; only the chosen one is loaded
 ├── ingest/     video  ros2bag  quest       select: one     raw input  -> image_set (quest: colmap_dataset)
 ├── slam/       loop2d                      select: many    ros2bag + LiDAR trajectory -> loop-closed trajectory
 ├── sfm/        colmap                      select: one     image_set  -> colmap_dataset
