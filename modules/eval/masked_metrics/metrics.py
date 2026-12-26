@@ -12,7 +12,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 import loom
 import numpy as np
-import cv2
+from loom_cv import cv2
 import torch
 from torchmetrics.functional.image import structural_similarity_index_measure as ssim_fn
 

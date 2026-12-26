@@ -24,7 +24,7 @@ import json
 import math
 import os
 import numpy as np
-import cv2
+from loom_cv import cv2
 import rosbag2_py
 from rclpy.serialization import deserialize_message
 from sensor_msgs.msg import PointCloud2

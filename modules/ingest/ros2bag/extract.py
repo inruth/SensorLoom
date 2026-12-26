@@ -8,7 +8,7 @@ import json
 import os
 import sys
 import numpy as np
-import cv2
+from loom_cv import cv2
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import loom

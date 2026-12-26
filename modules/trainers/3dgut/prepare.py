@@ -10,7 +10,7 @@ import os
 import shutil
 import sys
 import numpy as np
-import cv2
+from loom_cv import cv2
 
 
 def prepare(src, work, max_width=0, factor=None):

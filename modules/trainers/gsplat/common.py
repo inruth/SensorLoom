@@ -4,7 +4,7 @@ import math
 import os
 import numpy as np
 import torch
-import cv2
+from loom_cv import cv2
 from colmap_io import read_model, pinhole, world_to_cam
 
 SH_C0 = 0.28209479177387814

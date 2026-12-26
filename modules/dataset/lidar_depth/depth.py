@@ -12,7 +12,7 @@ import shutil
 import sys
 import loom
 import numpy as np
-import cv2
+from loom_cv import cv2
 import torch
 
 E = os.environ

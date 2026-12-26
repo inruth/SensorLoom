@@ -7,7 +7,7 @@ import shutil
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-import cv2
+from loom_cv import cv2
 import loom
 import numpy as np
 from quest import Capture, depth_points

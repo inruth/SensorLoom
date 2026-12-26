@@ -11,7 +11,7 @@ import json
 import os
 import sys
 
-import cv2
+from loom_cv import cv2
 import numpy as np
 from scipy.spatial.transform import Rotation
 

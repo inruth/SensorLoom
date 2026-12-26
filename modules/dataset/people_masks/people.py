@@ -9,7 +9,7 @@ import os
 import shutil
 import loom
 import numpy as np
-import cv2
+from loom_cv import cv2
 import torch
 from torchvision.models.detection import maskrcnn_resnet50_fpn_v2, MaskRCNN_ResNet50_FPN_V2_Weights
 

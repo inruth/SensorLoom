@@ -102,6 +102,10 @@ For scripts, options answer the questions: `--yes`, `--rig`, `--3dgut`, `--ros`,
 and, with a GPU, built with CUDA. `bin/loom doctor` lists what each step needs and whether this machine has it, like the
 app's **Setup** tab.
 
+**Does everything work on your card?** `scripts/test_gpu.py` (run it with the Python of the `3dgs` environment) tries COLMAP
+and every trainer with the sample photos and writes a short report, without names or folders. On a computer that has nothing
+installed yet, such as a rented one, `scripts/test-gpu.sh` installs the development version first.
+
 **Windows**: `setup.ps1` does the same, and downloads COLMAP and ffmpeg if they are not on PATH.
 `-Cpu` ignores the GPU, `-Rig` adds sensor rigs. A release brings gsplat compiled; from a git
 checkout it is compiled here, which needs Visual Studio Build Tools and the CUDA 13 toolkit.

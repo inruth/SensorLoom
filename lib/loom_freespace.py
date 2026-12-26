@@ -11,7 +11,7 @@ surfaces, masked pixels) stays unknown and is left alone.
 import json
 import os
 import numpy as np
-import cv2
+from loom_cv import cv2
 import torch
 
 DEVICE = 'cuda' if torch.cuda.is_available() else 'cpu'

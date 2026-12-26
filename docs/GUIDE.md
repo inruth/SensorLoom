@@ -81,6 +81,7 @@ own `prepare.py` / `render.py`.
 
 ```bash
 bin/loom doctor                                 # is this machine ready for each module?
+~/venvs/3dgs/bin/python scripts/test_gpu.py     # try COLMAP and every trainer on this card; writes a report to send (5 to 10 min)
 bin/loom list                                   # modules by category
 bin/loom show trainers.inria3dgs --profile rtx4060   # params after the profile is applied
 bin/loom run platform.cuda13 --out data/out/check    # toolkit + venv sanity check

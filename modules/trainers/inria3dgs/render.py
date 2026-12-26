@@ -11,7 +11,7 @@ import sys
 import loom
 import numpy as np
 import torch
-import cv2
+from loom_cv import cv2
 
 E = os.environ
 sys.path.insert(0, os.path.join(E['LOOM_ROOT'], 'lib'))

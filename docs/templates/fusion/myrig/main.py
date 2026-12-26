@@ -5,7 +5,7 @@ read (docs/MODULES.md, "Data types"), so the split, trainers and eval work uncha
 """
 
 import os
-import cv2
+from loom_cv import cv2
 import numpy as np
 
 import loom

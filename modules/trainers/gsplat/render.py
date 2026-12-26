@@ -6,7 +6,7 @@ import os
 import sys
 import numpy as np
 import torch
-import cv2
+from loom_cv import cv2
 import loom
 
 E = os.environ

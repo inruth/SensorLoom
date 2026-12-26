@@ -73,7 +73,7 @@ if (DEPTH_W > 0 or FREE_W > 0) and not os.path.isdir(os.path.join(DS, 'depths'))
     DEPTH_W = FREE_W = 0.0
 if DEPTH_W > 0:
     dd = os.path.join(DS, 'depths')
-    import cv2
+    from loom_cv import cv2
 
     dunit = json.load(open(os.path.join(dd, 'depth_params.json')))['scale'] / 65536.0
     depths = [cv2.imread(os.path.join(dd, os.path.splitext(c[0])[0] + '.png'), cv2.IMREAD_UNCHANGED) for c in cams]

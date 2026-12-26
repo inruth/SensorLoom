@@ -10,7 +10,7 @@ import os
 import shutil
 import sys
 import numpy as np
-import cv2
+from loom_cv import cv2
 
 sys.path.insert(0, os.path.join(os.environ['LOOM_ROOT'], 'lib'))
 from colmap_io import read_ply_points

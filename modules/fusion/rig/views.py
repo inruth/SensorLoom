@@ -11,7 +11,7 @@ import os
 import shutil
 import sys
 
-import cv2
+from loom_cv import cv2
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.environ['LOOM_ROOT'], 'lib'))
