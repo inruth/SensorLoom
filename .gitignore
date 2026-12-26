@@ -4,6 +4,7 @@ data/out/*
 !data/out/.gitkeep
 config/local.toml
 config/setup-options
+config/setup-unfinished
 __pycache__/
 *.pyc
 *.egg-info/

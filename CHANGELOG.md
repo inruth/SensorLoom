@@ -9,6 +9,10 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
   the app icon) and installs it. The options still work, for scripts; `--yes` asks nothing.
 - **Nothing to install by hand on Linux**: setup downloads COLMAP (with CUDA), ffmpeg, uv and NVIDIA's CUDA 13 compiler
   when they are missing, ready-made and without administrator rights. Only the NVIDIA driver has to be there.
+- Fixed on a new Linux: installing the missing C compiler failed when the system had no package lists yet, and 3DGUT stopped
+  after the long downloads when git was missing. Setup now checks for git, and offers to install it, at the start.
+- The one-line installer says when the setup was declined or did not finish, instead of "ready"; running it again goes on with
+  the setup. It also says so when python3 is missing.
 - **Install in the app's Setup tab**: gets what is missing and adds parts such as sensor rigs or 3DGUT, without a terminal.
 - **One-click update for git checkouts** (Linux): the Update button gets the new commits, sets up what they need and builds
   the app again. Before, it only said to use `git pull`.

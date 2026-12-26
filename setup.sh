@@ -88,6 +88,12 @@ yesno() {   # yesno QUESTION Y|N: the default is what Enter answers
     case "${a:-$2}" in [Yy]*) return 0 ;; [Nn]*) return 1 ;; *) echo "Please answer y or n." ;; esac
   done
 }
+apt_install() {   # apt_install PACKAGE "WHAT IS MISSING": asks, then installs it; the caller checks if it is there now
+  [ "$ask" = 1 ] && command -v apt-get >/dev/null || return 0
+  yesno "$2 Install it now (sudo apt-get install $1; asks for your password)?" Y || return 0
+  sudo apt-get update <&3 || true   # a new system may not have the package lists yet, or old ones
+  sudo apt-get install -y "$1" <&3 || true
+}
 was() { if had "$1"; then echo Y; else echo N; fi; }
 [ "$ask" = 1 ] && [ -t 1 ] && { exec 3</dev/tty; } 2>/dev/null || ask=0
 if [ "$ask" = 1 ]; then
@@ -114,7 +120,7 @@ if [ "$ask" = 1 ]; then
     if yesno "Add Sensorloom Studio to the app menu and the Desktop?" Y; then icon=yes; else icon=no; fi
   fi
   printf '\n'
-  yesno "Install now? Missing programs are downloaded (several GB the first time)." Y || { echo "Nothing was changed."; exit 0; }
+  yesno "Install now? Missing programs are downloaded (several GB the first time)." Y || { echo "Nothing was changed."; [ -z "${LOOM_INSTALLER:-}" ] || exit 3; exit 0; }   # 3: scripts/install.sh has to know
 fi
 
 # remembered, so updates (scripts/install.sh) set up the same again; parts installed before stay
@@ -143,6 +149,10 @@ else
   echo "GPU: $gpu_name, $arch"
   [ "$driver_old" = 0 ] || echo "note: NVIDIA driver $driver is too old for CUDA 13: training needs 580 or newer. Update it, then restart the computer."
 fi
+if [ "$do_grut" = 1 ] && ! command -v git >/dev/null; then   # now, not after the long downloads
+  apt_install git "Git is missing (3DGUT is downloaded with it)."
+  command -v git >/dev/null || fail "--3dgut needs git. Install it first: sudo apt update && sudo apt install git"
+fi
 export PATH="$HOME/.local/bin:$PATH"
 if ! command -v uv >/dev/null; then
   step "Installing uv (the Python package manager) for this user"
@@ -153,12 +163,9 @@ fi
 if [ ! -x "$ROOT/bin/loom-cli" ]; then
   step "Building the runner (loom-cli, Rust; a minute or two the first time)"
   export PATH="$HOME/.cargo/bin:$PATH"
-  if ! command -v cc >/dev/null && [ "$ask" = 1 ] && command -v apt-get >/dev/null \
-    && yesno "The C compiler is missing. Install it now (sudo apt-get install build-essential; asks for your password)?" Y; then
-    sudo apt-get install -y build-essential <&3 || true
-  fi
+  command -v cc >/dev/null || apt_install build-essential "The C compiler is missing."
+  command -v cc >/dev/null || fail "no C compiler (Rust needs one to link). Install it first: sudo apt update && sudo apt install build-essential"
   if ! command -v cargo >/dev/null; then
-    command -v cc >/dev/null || fail "no C compiler (Rust needs one to link): sudo apt install build-essential"
     command -v curl >/dev/null || fail "curl not found: sudo apt install curl"
     echo "Rust not found: installing it for this user with rustup (into ~/.rustup and ~/.cargo; your shell profile is not changed)"
     curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path
@@ -294,6 +301,7 @@ if [ ${#local_lines[@]} -gt 0 ]; then
   fi
 fi
 
+rm -f "$ROOT/config/setup-unfinished"   # from scripts/install.sh
 step "Checking every module (bin/loom doctor)"
 left_out=(-e '')   # what was not chosen is no problem
 [ -x "$venvs/rig/bin/python" ] || left_out+=(-e 's/^MISSING  \([^ ]*\)  rig runtime: .*/-        \1  not chosen (sensor rigs)/')
