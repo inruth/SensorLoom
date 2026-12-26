@@ -14,6 +14,9 @@ use std::sync::mpsc::{channel, Receiver};
 
 pub const REPO: &str = "inruth/SensorLoom";
 const CHECK_EVERY_S: u64 = 600; // what was found is not kept, so nearly every start looks
+const UNFINISHED: &str = "Finish the update";
+const UNFINISHED_WHY: &str =
+    "The last update stopped half way: the new files are here, but setting them up or building the app did not finish. This sets up and builds the rest.";
 
 /// This app's version (LOOM_STUDIO_VERSION overrides it, to try the updater).
 pub fn current() -> String {
@@ -44,6 +47,8 @@ pub struct Release {
     pub version: String,
     pub url: String,
     pub notes: String,
+    /// nothing new, but the last update of this git checkout stopped half way
+    pub unfinished: bool,
 }
 
 pub enum State {
@@ -71,12 +76,14 @@ impl Updater {
     pub fn new(root: &Path) -> Updater {
         let s: J = std::fs::read_to_string(settings_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         let git = root.join(".git").exists();
+        let installable = root.join("scripts/install.sh").is_file() && if git { cfg!(target_os = "linux") } else { root.join("VERSION").is_file() };
         Updater {
             root: root.to_path_buf(),
-            installable: root.join("scripts/install.sh").is_file() && if git { cfg!(target_os = "linux") } else { root.join("VERSION").is_file() },
+            installable,
             git,
             auto: s.get("auto").and_then(J::as_bool).unwrap_or(false),
-            available: None,
+            // needs no network, so it is there from the start and without a check
+            available: if git && installable && unfinished(root) { offered(root).ok().flatten() } else { None },
             state: State::Idle,
             last_check: s.get("last_check").and_then(J::as_u64).unwrap_or(0),
             last_error: None,
@@ -154,20 +161,7 @@ impl Updater {
                     self.state = State::Idle;
                     self.last_check = now();
                     self.save();
-                    match r {
-                        Ok(Some(rel)) => {
-                            self.available = Some(rel);
-                            self.last_error = None;
-                            if self.auto && self.installable && !self.git && !running_runs(&self.root) {
-                                self.install();
-                            }
-                        }
-                        Ok(None) => {
-                            self.available = None;
-                            self.last_error = None;
-                        }
-                        Err(e) => self.last_error = Some(e),
-                    }
+                    self.checked(r);
                 }
             }
             State::Installing(task) => {
@@ -182,9 +176,33 @@ impl Updater {
                     } else {
                         State::Failed(format!("the update stopped (log: {}):\n{tail}", task.log.display()))
                     };
+                    if !ok && self.git {
+                        // the new commits may be in by now: then what is left is to finish
+                        if let Ok(Some(rel)) = offered(&self.root) {
+                            self.available = Some(rel);
+                        }
+                    }
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Take over what a check found; a failed one leaves what was on offer.
+    fn checked(&mut self, r: Result<Option<Release>, String>) {
+        match r {
+            Ok(Some(rel)) => {
+                self.available = Some(rel);
+                self.last_error = None;
+                if self.auto && self.installable && !self.git && !running_runs(&self.root) {
+                    self.install();
+                }
+            }
+            Ok(None) => {
+                self.available = None;
+                self.last_error = None;
+            }
+            Err(e) => self.last_error = Some(e),
         }
     }
 
@@ -216,9 +234,17 @@ impl Updater {
             }
             _ => {
                 if let Some(rel) = self.available.clone() {
-                    let label = if self.git { format!("Update ({})", rel.version) } else { format!("Update to {}", rel.version) };
+                    let label = if rel.unfinished {
+                        UNFINISHED.to_string()
+                    } else if self.git {
+                        format!("Update ({})", rel.version)
+                    } else {
+                        format!("Update to {}", rel.version)
+                    };
                     let notes = rel.notes.lines().take(12).collect::<Vec<_>>().join("\n");
-                    let about = if self.git {
+                    let about = if rel.unfinished {
+                        UNFINISHED_WHY.to_string()
+                    } else if self.git {
                         format!(
                             "Gets the {} of this branch, sets up what they need and builds the app again. Files you changed stay as they are.\n\n{notes}",
                             rel.version
@@ -270,7 +296,9 @@ impl Updater {
                     }
                 }
                 _ if self.available.is_some() => {
-                    ui.label(RichText::new(format!("{} available", self.available.as_ref().unwrap().version)).color(crate::style::ORANGE));
+                    let rel = self.available.as_ref().unwrap();
+                    let text = if rel.unfinished { rel.version.clone() } else { format!("{} available", rel.version) };
+                    ui.label(RichText::new(text).color(crate::style::ORANGE));
                 }
                 _ if self.last_check > 0 && self.last_error.is_none() => {
                     ui.label(RichText::new("up to date").color(crate::style::GREEN));
@@ -289,11 +317,18 @@ impl Updater {
                 self.set_auto(auto);
             }
             if let Some(rel) = self.available.clone() {
+                if rel.unfinished {
+                    ui.label(UNFINISHED_WHY);
+                }
                 ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(!self.busy(), egui::Button::new(if self.git { "Update".to_string() } else { format!("Install {}", rel.version) }))
-                        .clicked()
-                    {
+                    let label = if rel.unfinished {
+                        UNFINISHED.to_string()
+                    } else if self.git {
+                        "Update".to_string()
+                    } else {
+                        format!("Install {}", rel.version)
+                    };
+                    if ui.add_enabled(!self.busy(), egui::Button::new(label)).clicked() {
                         self.install();
                     }
                     if !rel.url.is_empty() && ui.button("What's new").clicked() {
@@ -324,22 +359,38 @@ fn running_runs(root: &Path) -> bool {
     loom_core::runs::list(root).iter().any(|r| r.state == "running")
 }
 
+/// git in this checkout, never asking for a password: what it printed, or its error.
+fn git(root: &Path, args: &[&str]) -> Result<String, String> {
+    let o = loom_core::sys::quiet("git").arg("-C").arg(root).args(args).env("GIT_TERMINAL_PROMPT", "0").env("GIT_SSH_COMMAND", "ssh -oBatchMode=yes").output();
+    let o = o.map_err(|e| format!("update check: git not found ({e})"))?;
+    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string()).ok_or_else(|| String::from_utf8_lossy(&o.stderr).trim().to_string())
+}
+
+/// scripts/install.sh leaves this file in the git folder from the merge until the app is built.
+fn unfinished(root: &Path) -> bool {
+    git(root, &["rev-parse", "--git-path", "sensorloom-update"]).is_ok_and(|p| root.join(p).exists())
+}
+
 /// The commits that the branch of this checkout has on GitHub and not here.
 fn new_commits(root: &Path) -> Result<Option<Release>, String> {
-    let git = |args: &[&str]| {
-        let o =
-            loom_core::sys::quiet("git").arg("-C").arg(root).args(args).env("GIT_TERMINAL_PROMPT", "0").env("GIT_SSH_COMMAND", "ssh -oBatchMode=yes").output();
-        let o = o.map_err(|e| format!("update check: git not found ({e})"))?;
-        o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string()).ok_or_else(|| String::from_utf8_lossy(&o.stderr).trim().to_string())
-    };
-    if git(&["rev-parse", "-q", "--verify", "@{u}"]).is_err() {
+    if git(root, &["rev-parse", "-q", "--verify", "@{u}"]).is_err() {
         return Err("update check: this branch follows none on GitHub".into());
     }
-    git(&["fetch", "-q"]).map_err(|_| "update check: GitHub could not be reached".to_string())?;
-    let log = git(&["log", "--format=- %s", "HEAD..@{u}"])?;
+    git(root, &["fetch", "-q"]).map_err(|_| "update check: GitHub could not be reached".to_string())?;
+    offered(root)
+}
+
+/// What there is to update from the last fetch: new commits, or the rest of an update that stopped.
+fn offered(root: &Path) -> Result<Option<Release>, String> {
+    let log = git(root, &["log", "--format=- %s", "HEAD..@{u}"])?;
     let n = log.lines().count();
-    let version = if n == 1 { "1 new change".to_string() } else { format!("{n} new changes") };
-    Ok((n > 0).then(|| Release { version, url: String::new(), notes: log }))
+    let unfinished = n == 0 && unfinished(root);
+    let version = match n {
+        0 => "the last update did not finish".to_string(),
+        1 => "1 new change".to_string(),
+        _ => format!("{n} new changes"),
+    };
+    Ok((n > 0 || unfinished).then(|| Release { version, url: String::new(), notes: log, unfinished }))
 }
 
 /// The newest release on GitHub (curl, as the installer does).
@@ -361,6 +412,7 @@ fn latest() -> Result<Option<Release>, String> {
         version: tag.trim_start_matches('v').to_string(),
         url: j.get("html_url").and_then(J::as_str).unwrap_or_default().to_string(),
         notes: j.get("body").and_then(J::as_str).unwrap_or_default().to_string(),
+        unfinished: false,
     }))
 }
 
@@ -378,6 +430,39 @@ mod tests {
         let r = super::new_commits(&t.join("b")).unwrap().unwrap();
         assert_eq!((r.version.as_str(), r.notes.as_str()), ("2 new changes", "- three\n- two"));
         assert!(super::new_commits(&t.join("a")).is_err()); // follows no branch
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn an_unfinished_update_stays_on_offer() {
+        let t = std::env::temp_dir().join(format!("loom_unfinished_{}", std::process::id()));
+        let sh = |cmd: &str| assert!(std::process::Command::new("sh").arg("-ec").arg(cmd).current_dir(&t).status().unwrap().success());
+        std::fs::create_dir_all(&t).unwrap();
+        sh("git init -q -b dev a; cd a; git config user.name t; git config user.email t@t; mkdir scripts; touch scripts/install.sh; git add .; git commit -q -m one; \
+            cd ..; git clone -q a b; git -C b worktree add -q --track -b w ../w origin/dev");
+        for (dir, marker) in [("b", "b/.git/sensorloom-update"), ("w", "b/.git/worktrees/w/sensorloom-update")] {
+            let (root, marker) = (t.join(dir), t.join(marker));
+            assert!(super::Updater::new(&root).available.is_none());
+            std::fs::write(&marker, "").unwrap();
+            assert!(super::new_commits(&root).unwrap().unwrap().unfinished);
+            // offline: there from the start, and still there after a failed check
+            sh("mv a away");
+            let mut u = super::Updater::new(&root);
+            assert!(u.available.as_ref().unwrap().unfinished);
+            u.checked(super::new_commits(&root));
+            assert!(u.available.as_ref().unwrap().unfinished && u.last_error.is_some());
+            sh("mv away a");
+            std::fs::remove_file(&marker).unwrap();
+            assert!(super::new_commits(&root).unwrap().is_none());
+            u.checked(super::new_commits(&root));
+            assert!(u.available.is_none() && u.last_error.is_none());
+        }
+        // with new commits it is the normal update, which finishes both
+        std::fs::write(t.join("b/.git/sensorloom-update"), "").unwrap();
+        sh("cd a; git commit -q --allow-empty -m two");
+        let r = super::new_commits(&t.join("b")).unwrap().unwrap();
+        assert_eq!((r.version.as_str(), r.unfinished), ("1 new change", false));
         std::fs::remove_dir_all(&t).unwrap();
     }
 

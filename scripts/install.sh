@@ -67,21 +67,30 @@ if [ -e "$dir/.git" ]; then
   export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -oBatchMode=yes}" PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
   [ -z "$want" ] || fail "$dir is a git checkout: --version is for installed releases"
   git -C "$dir" rev-parse -q --verify '@{u}' >/dev/null || fail "the branch in $dir follows none on GitHub: there is nothing to update from"
-  git -C "$dir" fetch -q || fail "could not reach GitHub"
+  # there from the merge until the app is built: an update that stopped in between can be finished later
+  # (the app looks for it too); the path may be relative to $dir
+  marker="$(cd "$dir" && realpath -m "$(git rev-parse --git-path sensorloom-update)")"
+  unfinished=0; [ ! -e "$marker" ] || unfinished=1
+  if ! git -C "$dir" fetch -q; then
+    [ "$unfinished" = 1 ] || fail "could not reach GitHub"
+    echo "could not reach GitHub: only the update that stopped half way can be finished" >&2
+  fi
   n="$(git -C "$dir" rev-list --count 'HEAD..@{u}')"
   if [ "$check" = 1 ]; then
     echo "$(git -C "$dir" rev-parse --short HEAD) $(git -C "$dir" rev-parse --short '@{u}')"
-    [ "$n" -gt 0 ] && exit 0 || exit 1
+    [ "$n" -gt 0 ] || [ "$unfinished" = 1 ] && exit 0 || exit 1
   fi
   if [ "$n" -gt 0 ]; then
     say "Updating $dir: $n new change(s)"
-    git -C "$dir" merge --ff-only '@{u}' || fail "files you changed are in the way (see above); nothing was updated. Commit them or put them aside (git stash), then update again"
+    : > "$marker"
+    git -C "$dir" merge --ff-only '@{u}' || { [ "$unfinished" = 1 ] || rm -f "$marker"; fail "files you changed are in the way (see above); nothing was updated. Commit them or put them aside (git stash), then update again"; }
   fi
   # also when there is nothing new: the last update may have stopped here
   say "Setting up what is new"
   (cd "$dir" && ./setup.sh --yes --no-desktop) || fail "the new version is there, but setup.sh did not finish (see above). Try again, or run ./setup.sh in $dir"
   say "Building the app"
   cargo build --release --locked --manifest-path "$dir/app/Cargo.toml" || fail "the app did not build (see above)"
+  rm -f "$marker"
   say "Sensorloom is up to date in $dir"
   exit 0
 fi

@@ -12,6 +12,8 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
 - **Install in the app's Setup tab**: gets what is missing and adds parts such as sensor rigs or 3DGUT, without a terminal.
 - **One-click update for git checkouts** (Linux): the Update button gets the new commits, sets up what they need and builds
   the app again. Before, it only said to use `git pull`.
+- An update of a git checkout that stopped half way (setup or the build failed, or the computer was turned off) can be
+  finished: the app offers **Finish the update** at the next start, also without internet.
 - The app looks for updates at every start. Before, an update it had found was not shown again for six hours.
 - Fixed videos and gsplat failing on a Linux without desktop libraries ("libgthread-2.0.so.0: cannot open shared object file").
 - Fixed a CUDA 13 toolkit in another folder than `/usr/local/cuda-13.1` not being on the PATH of a run.
