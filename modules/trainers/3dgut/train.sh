@@ -9,6 +9,9 @@ F="$(python "$LOOM_MODULE_DIR/prepare.py" "$WORK")"
 ARGS=(--config-name "apps/${LOOM_P_CONFIG}.yaml" path="$WORK" out_dir="$MODEL" experiment_name=gut
       n_iterations="$LOOM_P_ITERATIONS" dataset.test_split_interval="$LOOM_P_TEST_SPLIT_INTERVAL"
       dataset.downsample_factor="$F" with_gui=false)
+if [[ "$LOOM_P_CONFIG" == colmap_3dgut ]]; then
+  ARGS+=(strategy.densify.end_iteration="$LOOM_P_DENSIFY_UNTIL_ITER" strategy.prune.end_iteration="$LOOM_P_DENSIFY_UNTIL_ITER")
+fi
 if [[ -n "${LOOM_IN_INIT:-}" ]]; then
   ARGS+=(initialization=fused_point_cloud initialization.fused_point_cloud_path="$LOOM_IN_INIT")
 fi

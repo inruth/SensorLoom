@@ -23,7 +23,7 @@ pub struct Launch {
 }
 
 impl Launch {
-    fn command(&self) -> std::process::Command {
+    pub fn command(&self) -> std::process::Command {
         self.runtime.command(&self.program, &self.args)
     }
 }

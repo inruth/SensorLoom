@@ -58,6 +58,8 @@ pub struct NewRun {
     /// an open file or folder dialog for one input
     picking: Option<crate::pick::Picking>,
     children: Vec<(String, Child, PathBuf)>,
+    /// what the free memory means for this run, kept up to date while the form is open
+    memory: crate::memory_view::MemoryView,
 }
 
 fn short(id: &str) -> &str {
@@ -408,6 +410,8 @@ impl NewRun {
                 }
                 None => {}
             }
+            let plan = self.plan.as_ref().and_then(|p| p.as_ref().ok());
+            self.memory.ui(ui, plan, &sh.root);
             ui.add_space(4.0);
         });
         egui::CentralPanel::default().show(root_ui, |ui| {
@@ -673,6 +677,12 @@ impl NewRun {
                         Ok((m, how)) => ui.label(RichText::new(format!("this GPU: {} ({how})", m.name)).weak()),
                         Err(_) => ui.label(RichText::new("no profile fits this GPU; pick one").color(ORANGE)),
                     };
+                    let has = loom_core::util::GpuInfo::parse(&line).vram_mib;
+                    let made_for = sh.mods.get(&self.profile, Some("profiles")).ok().and_then(|m| m.gpu_vram);
+                    if let Some((has, made_for)) = has.zip(made_for).filter(|(h, p)| *p as f64 > *h as f64 * 1.15) {
+                        let g = |mib: u64| (mib as f64 / 1024.0).round();
+                        ui.label(RichText::new(format!("⚠ made for a {} GB card, yours has {} GB", g(made_for), g(has))).color(ORANGE));
+                    }
                 }
             });
             ui.end_row();

@@ -54,7 +54,7 @@ help = "mcmc only: maximum number of Gaussians (VRAM knob; fit lowers it to the 
 [params.max_gaussians]
 type = "int"
 default = 0
-help = "default strategy: stop adding Gaussians at about this many (a densification step may pass it a little). 0 = no limit. Set by the CPU profile."
+help = "default strategy: stop adding Gaussians at about this many (a densification step may pass it a little). 0 = as many as the graphics memory holds (fit). Set by the CPU profile."
 
 [params.densify_until_iter]
 type = "int"

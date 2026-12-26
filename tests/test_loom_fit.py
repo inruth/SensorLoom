@@ -1,11 +1,17 @@
 """lib/loom_fit.py: size cap, width ladder and the user-set params that fit scripts must keep."""
 
 import importlib
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 from PIL import Image
 
 import loom_fit
+
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_capped():
@@ -35,6 +41,62 @@ def test_dataset_images(tmp_path):
     assert loom_fit.dataset_images(str(tmp_path)) == (3, 64, 48)
     with pytest.raises(SystemExit):
         loom_fit.dataset_images(str(tmp_path / 'empty'))
+
+
+def test_images_that_are_not_there_yet(monkeypatch):
+    monkeypatch.setitem(loom_fit.E, 'LOOM_FIT_IMAGES', '300 3840 2160')
+    assert loom_fit.dataset_images('/nowhere') == (300, 3840, 2160)
+
+
+DEFAULTS = {
+    'gsplat': {'strategy': 'default', 'cap_max': 1000000, 'max_gaussians': 0, 'grow_grad2d': 0.0002},
+    'inria3dgs': {'densify_grad_threshold': 0.0002},
+    '3dgut': {},
+}
+
+
+def run_fit(trainer, vram, images='140 1738 1102', ram=9000, **params):
+    """What a trainer's fit script says with this much graphics memory: (set, need)."""
+    p = {'max_width': 960, 'data_device': 'cpu', 'densify_until_iter': 15000, **DEFAULTS[trainer], **params}
+    env = {**os.environ, **{f'LOOM_P_{k.upper()}': str(v) for k, v in p.items()}, 'PYTHONPATH': str(ROOT / 'lib'), 'LOOM_DEVICE': 'cuda'}
+    env.update(LOOM_MEM_RAM_MB=str(ram), LOOM_MEM_VRAM_MB=str(vram), LOOM_IN_DATASET='-', LOOM_FIT_IMAGES=images)
+    out = subprocess.run([sys.executable, ROOT / f'modules/trainers/{trainer}/fit.py'], env=env, capture_output=True, text=True, check=True).stdout
+    said = [line.split() for line in out.splitlines() if line.startswith('@loom ')]
+    return {x[2]: x[3] for x in said if x[1] == 'set'}, {x[2]: int(x[3]) for x in said if x[1] == 'need'}
+
+
+def gsplat_fit(vram, **params):
+    return run_fit('gsplat', vram, **params)[0]
+
+
+@pytest.mark.parametrize(
+    'trainer, until, measured',
+    [('gsplat', 5000, 1904), ('gsplat', 15000, 4762), ('inria3dgs', 12000, 2906), ('3dgut', 15000, 5116)],
+)
+def test_graphics_memory_estimate_is_near_what_runs_used(trainer, until, measured):
+    need = run_fit(trainer, 7000, densify_until_iter=until)[1]['vram']
+    assert 0.95 * measured < need < 1.3 * measured
+
+
+def test_pictures_leave_the_graphics_card_when_the_scene_needs_the_room():
+    assert run_fit('inria3dgs', 3000, max_width=1920, data_device='cuda')[0]['data_device'] == 'cpu'
+    assert run_fit('gsplat', 3000, max_width=1920, data_device='cuda')[0]['data_device'] == 'cpu'
+    assert run_fit('gsplat', 23000, max_width=1920, data_device='cuda')[0]['data_device'] == 'cuda'
+
+
+def test_gsplat_stops_growing_when_the_graphics_card_is_full():
+    assert 2_500_000 < int(gsplat_fit(6990)['max_gaussians']) < 3_000_000  # ran out at 3.0 M on this card
+    assert int(gsplat_fit(3000)['max_gaussians']) < 1_100_000
+    assert gsplat_fit(6990, max_gaussians=500000)['max_gaussians'] == '500000'
+    assert gsplat_fit(0)['max_gaussians'] == '0'  # not known how much there is: no limit
+
+
+def test_gsplat_rather_moves_the_pictures_than_have_fewer_gaussians():
+    many = {'max_width': 1920, 'data_device': 'cuda'}
+    s = run_fit('gsplat', 21000, images='2000 1920 1080', ram=24000, **many)[0]
+    assert s['data_device'] == 'cpu' and int(s['max_gaussians']) > 9_000_000
+    s = run_fit('gsplat', 21000, images='2000 1920 1080', ram=9000, **many)[0]
+    assert s['data_device'] == 'cuda' and s['max_width'] == '1920'
 
 
 def test_set_param_keeps_pinned(monkeypatch, capsys):

@@ -8,6 +8,7 @@
 pub mod context;
 pub mod doctor;
 pub mod exec;
+pub mod forecast;
 pub mod kinds;
 pub mod machine;
 pub mod manifest;

@@ -245,7 +245,13 @@ never retry. Every attempt (exit code, `out_of`, params `fit` changed, budget / 
 in the status file's `attempts`; the settings that ran are reproducible from it.
 
 **Peaks.** Every entry (fitted or not) is sampled every 2 s: RAM = resident + swapped memory of
-its process group, VRAM = nvidia-smi per-process use. `metrics.peak_ram_mb` / `peak_vram_mb`.
+its process group (shared memory once), VRAM = nvidia-smi per-process use. `metrics.peak_ram_mb` / `peak_vram_mb`.
+
+The app asks the same `fit` script before a run starts, twice: with the memory free now and with plenty
+(`app/core/src/forecast.rs`). So a fit script must only print, and take the pictures from
+`loom_fit.dataset_images`, which also reads `LOOM_FIT_IMAGES="<count> <width> <height>"` for a dataset that is
+not there yet.
+
 
 ## Status, run record, stopping
 

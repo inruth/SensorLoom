@@ -37,6 +37,11 @@ type = "int"
 default = 30000
 help = "Training iterations (n_iterations)."
 
+[params.densify_until_iter]
+type = "int"
+default = 15000
+help = "Stop adding Gaussians (and resetting opacity) at this iteration (config colmap_3dgut)."
+
 [params.max_width]
 type = "int"
 default = 1600

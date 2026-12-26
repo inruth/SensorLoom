@@ -46,7 +46,13 @@ def need(res, mib):
 
 
 def dataset_images(path):
-    """(count, width, height) of a colmap_dataset's images (size from the first image header)."""
+    """(count, width, height) of a colmap_dataset's images (size from the first image header).
+
+    LOOM_FIT_IMAGES="<count> <width> <height>" stands in for a dataset that is not there yet (the
+    app's memory forecast)."""
+    if E.get('LOOM_FIT_IMAGES'):
+        n, w, h = map(int, E['LOOM_FIT_IMAGES'].split())
+        return n, w, h
     root = os.path.join(path, 'images')
     files = sorted(os.path.join(r, f) for r, _, fs in os.walk(root, followlinks=True) for f in fs)
     if not files:
@@ -84,3 +90,11 @@ def next_width(w):
     """Next lower width of the ladder, or None below MIN_WIDTH."""
     lower = [x for x in WIDTHS if x < w]
     return lower[0] if lower and lower[0] >= MIN_WIDTH else None
+
+
+def expected_gaussians(full, init, until, finer=1.0):
+    """How many Gaussians a detailed scene ends up with; nobody can know before training. `full`: measured
+    with this trainer for a whole schedule; until: iteration at which it stops adding; finer: 2 = half the
+    densify threshold. Plain scenes stay far below it, so it is for warnings and for choices that are safe
+    either way, never to refuse a run."""
+    return int(max(init * 1.5, full * min(1.0, until / 15000) ** 0.8 * finer**1.5))

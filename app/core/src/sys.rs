@@ -195,6 +195,17 @@ mod imp {
         s.code().unwrap_or_else(|| -std::os::unix::process::ExitStatusExt::signal(s).unwrap_or(0))
     }
 
+    /// Running programs of this user: (program file, MiB of its own memory), one entry per process.
+    pub fn programs() -> Vec<(String, u64)> {
+        let one = |p: PathBuf| {
+            let exe = std::fs::read_link(p.join("exe")).ok()?; // only this user's
+            let s = std::fs::read_to_string(p.join("status")).ok()?;
+            let kb: u64 = s.lines().find(|l| l.starts_with("RssAnon:"))?.split_whitespace().nth(1)?.parse().ok()?;
+            Some((exe.to_string_lossy().trim_end_matches(" (deleted)").to_string(), kb / 1024))
+        };
+        std::fs::read_dir("/proc").into_iter().flatten().flatten().filter_map(|e| one(e.path())).collect()
+    }
+
     /// (total, available) MiB of RAM, and swap total.
     pub fn meminfo() -> (u64, u64, u64) {
         let s = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
@@ -400,6 +411,18 @@ mod imp {
 
     pub fn exit_code(s: &std::process::ExitStatus) -> i32 {
         s.code().unwrap_or(-1)
+    }
+
+    /// Running programs: (name, MiB), one entry per process.
+    pub fn programs() -> Vec<(String, u64)> {
+        let Ok(o) = quiet("tasklist").args(["/fo", "csv", "/nh"]).output() else { return vec![] };
+        // "chrome.exe","1234","Console","1","123,456 K": the thousands separator depends on the language
+        let one = |l: &str| {
+            let f: Vec<&str> = l.trim().trim_matches('"').split("\",\"").collect();
+            let kb: u64 = f.get(4)?.chars().filter(char::is_ascii_digit).collect::<String>().parse().ok()?;
+            Some((f[0].trim_end_matches(".exe").to_string(), kb / 1024))
+        };
+        String::from_utf8_lossy(&o.stdout).lines().filter_map(one).collect()
     }
 
     pub fn meminfo() -> (u64, u64, u64) {

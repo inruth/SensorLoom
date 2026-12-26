@@ -26,9 +26,16 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
   definite" warnings, which are normal and looked like an error, are summed up in one line.
 - `./setup.sh` asks at the end whether to add Sensorloom Studio to the app menu and the Desktop (`--desktop` and
   `--no-desktop` answer beforehand).
+- **Memory in New run**: shows the memory free now and what it means for this run (full-size pictures, smaller ones, or
+  too little), how much more to free and which programs use the most. It follows as you close programs.
+- The memory a run needs on the graphics card is estimated from measured runs. It was several times too low for detailed
+  scenes. New run also says when the chosen profile is made for a larger card than yours.
+- gsplat stops adding Gaussians when the graphics memory is full, instead of running out and starting again.
 - Old runs work after the Sensorloom folder was moved: Load into New run and Try again find the recording, rig file
   and pipeline in the new place. A pipeline that is gone is said so, where another one was opened before.
 - 3DGUT starts at most 8 processes that load pictures, instead of 24 on every computer.
+- 3DGUT has `densify_until_iter`, like the other trainers.
+- gsplat needs less graphics memory while it adds Gaussians: gigabytes were reserved in pieces it could not use.
 - A retry that fails for another reason is no longer reported as out of memory.
 - Fixed gsplat training stopping with "Ninja is required" (or "cannot import name 'csrc'") on computers without a
   system-wide ninja: the one `./setup.sh` installs is now found. Setup also compiles gsplat's CUDA code right away,

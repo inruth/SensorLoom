@@ -114,6 +114,10 @@ command line, which `bin/loom` runs). The GitHub Releases have it prebuilt: down
 `./setup.sh`, then `bin/loom-studio`. From source: `cd app && cargo build --release &&
 ./target/release/loom-studio`. See `app/README.md`.
 
+**Memory**, above Start run, says whether the memory free now is enough: pictures at full size, smaller ones, or a run
+that may stop, with how much more to free. It is worked out from a video or a COLMAP folder; for other
+recordings only the free memory is shown. It looks again every few seconds, so close programs and watch it change.
+
 When a run fails, **Runs** says what went wrong and what to try. **Try again** continues from the step that
 failed. **Send report** shows the report (the step, its error lines, your system and graphics card), lets you
 change it, and opens GitHub in your browser with it filled in; it is public once you submit it there.

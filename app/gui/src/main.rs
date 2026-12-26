@@ -12,6 +12,7 @@
 //! stops a run; this app only reads run.json / status.json and signals the runner to stop.
 #![cfg_attr(windows, windows_subsystem = "windows")] // no console window next to the app
 
+mod memory_view;
 mod modules_view;
 mod new_run;
 mod pick;

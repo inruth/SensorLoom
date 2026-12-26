@@ -1,8 +1,8 @@
 """Fit Inria 3DGS to the memory budget (entry `main`, docs/MODULES.md "Memory").
 
 Estimate: images are uint8 RGBA (4 B/px) in RAM with data_device=cpu, float32 (16 B/px) in VRAM
-with cuda; Gaussians ~GROWTH x the init points at ~BYTES_PER_GAUSSIAN of VRAM (params, grads,
-Adam state, rasterizer buffers). Order of changes: data_device cuda -> cpu, then max_width
+with cuda; the Gaussians of a detailed scene (F.expected_gaussians) at ~BYTES_PER_GAUSSIAN of VRAM
+(params, grads, Adam state, rasterizer buffers). Order of changes: data_device cuda -> cpu, then max_width
 down the ladder. After an out-of-memory retry: RAM -> one more width step; VRAM -> stop
 densifying earlier, coarser threshold, continue from the newest checkpoint.
 """
@@ -14,9 +14,9 @@ import sys
 import loom_fit as F
 
 BASE_RAM = 2600  # MiB: python, torch, CUDA context, PIL while loading (measured)
-BASE_VRAM = 900  # MiB: CUDA context, rasterizer workspace
-GROWTH = 3.0  # final Gaussians / init points (indoor LiDAR capture: 300k -> ~750k)
-BYTES_PER_GAUSSIAN = 1100
+BASE_VRAM = 300  # MiB: CUDA context, rasterizer workspace
+FULL = 1_700_000  # Gaussians of a detailed scene (measured: 1.37 M, densifying until 12000)
+BYTES_PER_GAUSSIAN = 2100  # peak (measured: 0.3 M 716 MiB, 0.5 M 1230 MiB, 1.37 M 2906 MiB)
 
 n, W, H = F.dataset_images(F.E['LOOM_IN_DATASET'])
 init = F.ply_points(F.E.get('LOOM_IN_INIT', '')) or 100_000
@@ -30,7 +30,8 @@ def estimate(mw, dev):
     w, h = F.capped(W, H, mw)
     img = n * w * h * 4 / F.MiB if dev == 'cpu' else n * w * h * 16 / F.MiB
     ram = BASE_RAM + (img if dev == 'cpu' else 0)
-    vram = BASE_VRAM + init * GROWTH * BYTES_PER_GAUSSIAN / F.MiB + (img if dev == 'cuda' else 0) + w * h * 64 / F.MiB
+    gauss = F.expected_gaussians(FULL, init, until, 0.0002 / grad)
+    vram = BASE_VRAM + gauss * BYTES_PER_GAUSSIAN / F.MiB + (img if dev == 'cuda' else 0) + w * h * 64 / F.MiB
     return ram, vram, w
 
 

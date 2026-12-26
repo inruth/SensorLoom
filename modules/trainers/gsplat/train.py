@@ -21,6 +21,9 @@ import time
 if sys.platform == 'linux':
     ctypes.CDLL('libc.so.6').mallopt(-3, 1 << 20)  # M_MMAP_THRESHOLD
 import numpy as np
+
+if sys.platform == 'linux':  # the arrays grow all the time: without it, gigabytes end up in unusable pieces
+    os.environ.setdefault('PYTORCH_ALLOC_CONF', 'expandable_segments:True')
 import torch
 import loom
 
@@ -207,6 +210,8 @@ for step in range(first, ITERS):
         img = img @ exposure[i, :, :3].T + exposure[i, :, 3]
     if MAX_N and STRAT == 'default':  # at the limit: no new Gaussians, pruning goes on
         strategy.grow_grad2d = float(P('grow_grad2d')) if len(splats['means']) < MAX_N else math.inf
+    if dev == 'cuda' and STRAT == 'default' and step % 100 == 0 and step < UNTIL:
+        torch.cuda.empty_cache()  # whole arrays are copied when Gaussians are added: give back the old pieces
     strategy.step_pre_backward(splats, opt, state, step, info)
     n = mask.sum().clamp_min(1.0)
     l1 = ((img - rgb_gt).abs() * mask).sum() / (n * 3)
