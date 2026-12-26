@@ -35,6 +35,7 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
   and pipeline in the new place. A pipeline that is gone is said so, where another one was opened before.
 - 3DGUT starts at most 8 processes that load pictures, instead of 24 on every computer.
 - 3DGUT has `densify_until_iter`, like the other trainers.
+- The memory shown for a run counts what its processes share only once (Linux). For 3DGUT it was shown several times too high.
 - gsplat needs less graphics memory while it adds Gaussians: gigabytes were reserved in pieces it could not use.
 - A retry that fails for another reason is no longer reported as out of memory.
 - Fixed gsplat training stopping with "Ninja is required" (or "cannot import name 'csrc'") on computers without a

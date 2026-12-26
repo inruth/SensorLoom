@@ -139,7 +139,7 @@ mod imp {
             // SAFETY: as above.
             unsafe { libc::killpg(self.pid, libc::SIGKILL) };
         }
-        /// Memory (MiB, resident + swapped out) and pids.
+        /// Memory (MiB, resident + swapped out; shared memory once) and pids.
         pub fn usage(&self) -> (u64, Vec<i32>) {
             let mut kib = 0;
             let mut pids = Vec::new();
@@ -153,12 +153,13 @@ mod imp {
                         continue;
                     }
                     pids.push(pid);
-                    let status = std::fs::read_to_string(e.path().join("status")).unwrap_or_default();
-                    for l in status.lines() {
-                        if l.starts_with("VmRSS:") || l.starts_with("VmSwap:") {
-                            kib += l.split_whitespace().nth(1).and_then(|x| x.parse::<u64>().ok()).unwrap_or(0);
-                        }
-                    }
+                    // its share of the memory it has in common with others (picture loaders), so that this counts once
+                    let sum = |file: &str, keys: [&str; 2]| -> Option<u64> {
+                        let s = std::fs::read_to_string(e.path().join(file)).ok()?;
+                        let kib = |l: &str| l.split_whitespace().nth(1)?.parse::<u64>().ok();
+                        Some(s.lines().filter(|l| keys.iter().any(|k| l.starts_with(k))).filter_map(kib).sum())
+                    };
+                    kib += sum("smaps_rollup", ["Pss:", "SwapPss:"]).or_else(|| sum("status", ["VmRSS:", "VmSwap:"])).unwrap_or(0);
                 }
             }
             (kib / 1024, pids)
@@ -516,5 +517,24 @@ mod tests {
         g.terminate();
         assert_ne!(exit_code(&child.wait().unwrap()), 0);
         assert!(meminfo().0 > 100 && meminfo().1 > 0);
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn shared_memory_counts_once() {
+        let py = "import mmap, os, time\nm = mmap.mmap(-1, 200 << 20)\nm.write(b'x' * (200 << 20))\n\
+                  for _ in range(3):\n    if os.fork() == 0: break\nm.seek(0); m.read(200 << 20)\nprint('ready', flush=True); time.sleep(60)";
+        let mut c = Command::new("python3");
+        c.args(["-c", py]).stdout(std::process::Stdio::piped());
+        let (mut child, g) = spawn_group(&mut c).unwrap();
+        let mut lines = std::io::BufRead::lines(std::io::BufReader::new(child.stdout.take().unwrap()));
+        for _ in 0..4 {
+            lines.next().unwrap().unwrap();
+        }
+        let (mib, pids) = g.usage();
+        g.kill();
+        child.wait().unwrap();
+        assert_eq!(pids.len(), 4);
+        assert!((200..400).contains(&mib), "{mib} MiB");
     }
 }
