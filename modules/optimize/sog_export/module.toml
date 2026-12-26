@@ -1,0 +1,26 @@
+[module]
+id          = "optimize.sog_export"
+name        = "Web splat (.sog)"
+category    = "optimize"
+select      = "many"
+description = "Makes a small copy of the splat as .sog, the compressed format of PlayCanvas and SuperSplat, for showing it on a web page. It is many times smaller than the .ply and looks nearly the same. The .ply stays as it is: keep it for editing. Works on any splat_ply."
+
+[check]                  # what `loom doctor` and Sensorloom Studio's Setup screen verify
+imports = { gs = ["torch", "plyfile", "PIL"] }
+hint    = "Install in the Setup tab, or ./setup.sh (Windows: setup.ps1)."
+
+[entries.main]
+run     = "sog.py"
+runtime = "gs"
+inputs  = { splat = "splat_ply" }
+outputs = { sog = { type = "splat_sog", path = "splat.sog" } }
+
+[params.sh_degree]
+type = "int"
+default = 3
+help = "How finely colours may change with the viewing direction (reflections, sheen), 0 to 3. Lower = smaller file; 0 = colours that stay the same from every side. Never more than the splat has."
+
+[params.version]
+type = "int"
+default = 2
+help = "Version of the .sog format, 2 or 3. 2 opens in nearly every viewer. 3 is newer and stores faint Gaussians a little more finely, but older viewers refuse it or show it wrongly."

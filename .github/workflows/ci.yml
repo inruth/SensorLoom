@@ -81,7 +81,7 @@ jobs:
           bin/loom pipeline pipelines/video_to_splat.toml --input video=/tmp/clip.mp4 --name ci --dry-run
           bin/loom pipeline pipelines/video_to_splat.toml --input video=/tmp/clip.mp4 --name ci --preset gopro-wide --select trainers=gsplat --dry-run
           bin/loom pipeline pipelines/ros2bag_to_splat.toml --input bag=/tmp/bag --name ci --profile rtx4090 --dry-run
-          bin/loom pipeline pipelines/colmap_to_splat.toml --input dataset=/tmp/ds --name ci --enable split --enable render --enable eval --enable mesh --dry-run
+          bin/loom pipeline pipelines/colmap_to_splat.toml --input dataset=/tmp/ds --name ci --enable split --enable render --enable eval --enable mesh --enable sog --dry-run
           bin/loom pipeline pipelines/rig_to_splat.toml --input bag=/tmp/bag --input rig=rigs/examples/smapper-light.toml --name ci --enable depth --enable cleanup --dry-run
           bin/loom pipeline pipelines/rig_to_splat.toml --input bag=/tmp/bag --input rig=rigs/examples/smapper-light.toml --name ci --enable loop --dry-run
           bin/loom pipeline pipelines/rig_to_dataset.toml --input bag=/tmp/bag --input rig=rigs/examples/smapper-light.toml --name ci --enable loop --dry-run

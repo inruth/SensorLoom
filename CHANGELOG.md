@@ -5,6 +5,7 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
 
 ## Unreleased
 
+- New option "Also make a small web copy (.sog)": the same splat, many times smaller, for web pages (PlayCanvas, SuperSplat).
 - New option "Also make a collision mesh (.glb)": a simple coloured surface that fits the splat, for collisions and floors in
   Unity and other 3D programs. `mesh.json` says how the splat is placed on it. For a video, `camera_height` gives it its
   real size. Run setup again to use it.

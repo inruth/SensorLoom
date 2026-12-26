@@ -17,6 +17,7 @@ modules/
 ├── trainers/   inria3dgs  3dgut  gsplat    select: one     colmap_dataset -> splat_ply
 ├── optimize/   lidar_floater_cleanup       select: many    splat_ply -> splat_ply
 │               collision_mesh                              splat_ply + colmap_dataset -> mesh_glb
+│               sog_export                                  splat_ply -> splat_sog
 ├── eval/       masked_metrics  fog         select: many    renders or splat + test set -> report
 │               offpath                                     splat + LiDAR map + test set -> off-path report
 └── fusion/     _template (+ your rigs)     select: one     sensor-rig-specific bag -> colmap_dataset + point_cloud
@@ -383,6 +384,7 @@ they are expected to lose their partial output.
 | `colmap_dataset` | folder: `images/**`, `sparse/0/{cameras,images,points3D}.{bin,txt}`, optional `masks/<image relpath>.png` (COLMAP mask convention, 255 = keep), optional `sky/` and `movers/` in the same layout (255 = sky; person or vehicle; from `dataset.scene_masks`), optional `sparse/0/points3D.ply` |
 | `point_cloud` | `.ply` with x y z (+ red green blue) |
 | `splat_ply` | standard 3DGS `.ply` (SuperSplat / SIBR readable) |
+| `splat_sog` | a splat in PlayCanvas' compressed web format (one .sog file), coordinates as in the .ply |
 | `mesh_glb` | a triangle mesh, glTF 2.0 binary: metres, y up, vertex colours |
 | `model_dir` | trainer-native model folder (checkpoint etc.) |
 | `render_set` | folder of renders, same relative names as the test set's `images/` |

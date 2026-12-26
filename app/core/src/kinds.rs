@@ -47,6 +47,7 @@ pub fn check(kind: &str, path: &str) -> Option<String> {
         }
         "video" => ok(p.is_file() && VIDEO_EXT.contains(&sfx.as_str()), "not a video (expected one video file, e.g. .mp4)"),
         "mesh_glb" => ok(p.is_file() && head(&p, 4) == b"glTF", "not a .glb file"),
+        "splat_sog" => ok(p.is_file() && head(&p, 2) == b"PK", "not a .sog file"),
         "point_cloud" | "splat_ply" => ok(p.is_file() && head(&p, 3) == b"ply", "not a .ply file"),
         "tum_trajectory" => ok(
             p.is_file() && !VIDEO_EXT.contains(&sfx.as_str()) && !IMAGE_EXT.contains(&sfx.as_str()) && sfx != "ply" && is_tum(&p),

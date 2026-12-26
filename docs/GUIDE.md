@@ -44,6 +44,7 @@ sensorloom/
 │   ├── slam/loop2d/           2D loop closure of any LiDAR trajectory (one floor) (any)
 │   ├── optimize/lidar_floater_cleanup/   LiDAR free-space floater removal      (any)
 │   ├── optimize/collision_mesh/          a surface for collisions, .glb        (any)
+│   ├── optimize/sog_export/              a small copy for web pages, .sog      (any)
 │   └── eval/                  masked PSNR / SSIM / LPIPS; off-path ghost score  (any)
 ├── pipelines/
 │   ├── video_to_splat.toml       From "Video file"                      Setup "Generic"
