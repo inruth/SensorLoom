@@ -198,6 +198,35 @@ impl Pictures {
     }
 }
 
+/// Point a request made from an old run at this folder's files (runs::moved), and say what changed.
+/// The second text names files found by their name only, which can be other recordings.
+pub fn follow_moved(root: &Path, req: &mut Request) -> (Option<String>, Option<String>) {
+    let (mut changed, mut unsure) = (vec![], vec![]);
+    let mut follow = |old: &str| {
+        let (p, sure) = runs::moved(root, old)?;
+        let new = rel(root, &p);
+        changed.push(new.clone());
+        if !sure {
+            unsure.push(format!("{old} is gone. {new} has the same name, but may be another recording"));
+        }
+        Some((p, new))
+    };
+    if !req.pipeline.exists() {
+        if let Some((p, _)) = follow(&req.pipeline.to_string_lossy()) {
+            req.pipeline = p;
+        }
+    }
+    for v in req.inputs.values_mut() {
+        if let Some((_, new)) = follow(v) {
+            *v = new;
+        }
+    }
+    (
+        (!changed.is_empty()).then(|| format!("moved since that run, now using {}", changed.join(", "))),
+        (!unsure.is_empty()).then(|| format!("{}: press Load into New run and check it there", unsure.join("; "))),
+    )
+}
+
 /// Rebuild the request of a recorded run (for resume / load into the form).
 pub fn request_from_record(root: &Path, rec: &J, exact_profile: bool) -> Request {
     let p = s(rec.get("pipeline").unwrap_or(&J::Null), "path");
@@ -526,9 +555,14 @@ impl RunsView {
         let name = s(&d.record, "name");
         let mut req = request_from_record(&sh.root, &d.record, true);
         req.from = Some(node.to_string());
+        let (moved, unsure) = follow_moved(&sh.root, &mut req);
+        if let Some(e) = unsure {
+            return sh.error(e);
+        }
+        let moved = moved.map(|m| format!("; {m}")).unwrap_or_default();
         match crate::new_run::spawn_runner(&sh.root, &req, &d.dir) {
             Ok(child) => {
-                sh.note(format!("resuming {name} from {node}"));
+                sh.note(format!("resuming {name} from {node}{moved}"));
                 self.started.push((name.to_string(), child, d.dir.join("runner.log")));
                 self.last_detail = None;
                 self.problem = None;

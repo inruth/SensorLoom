@@ -300,7 +300,12 @@ impl eframe::App for Studio {
                 }
                 if let Some((m, is_err)) = sh.message.clone() {
                     ui.separator();
-                    ui.colored_label(if is_err { style::RED } else { style::GREEN }, m);
+                    // as much as fits before the GPU's name on the right; all of it on hover
+                    let color = if is_err { style::RED } else { style::GREEN };
+                    let room = (ui.available_width() - 360.0).max(160.0);
+                    let text = egui::WidgetText::from(egui::RichText::new(&m).color(color));
+                    let width = text.clone().into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body).size().x;
+                    ui.add_sized([width.min(room), 18.0], egui::Label::new(text).truncate()).on_hover_text(&m);
                     if ui.small_button("dismiss").clicked() {
                         sh.message = None;
                     }

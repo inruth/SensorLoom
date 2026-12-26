@@ -95,6 +95,50 @@ pub fn tail(path: &Path, max_bytes: u64) -> String {
     }
 }
 
+/// Names and sizes of the files at `p`.
+fn contents(p: &Path) -> Vec<(PathBuf, u64)> {
+    fn walk(base: &Path, p: &Path, out: &mut Vec<(PathBuf, u64)>) {
+        if p.is_dir() {
+            for e in std::fs::read_dir(p).into_iter().flatten().flatten() {
+                walk(base, &e.path(), out);
+            }
+        } else if let Ok(m) = p.metadata() {
+            out.push((p.strip_prefix(base).unwrap_or(p).to_path_buf(), m.len()));
+        }
+    }
+    let mut v = Vec::new();
+    walk(p, p, &mut v);
+    v.sort();
+    v
+}
+
+/// Where a file an old run used is in this folder now, when this folder was moved or the recording
+/// was copied into `data/in` since; `None` when the recorded path is still the one to use, or
+/// nothing like it is here. The flag is false when only the name is the same: it can be another
+/// recording, so the user has to look first.
+pub fn moved(root: &Path, old: &str) -> Option<(PathBuf, bool)> {
+    let p = Path::new(old);
+    if old.is_empty() || !p.is_absolute() && !old.contains('\\') && root.join(p).exists() || p.starts_with(root) && p.exists() {
+        return None;
+    }
+    // the same place inside this folder: .../data/in/x, .../local/rigs/x (either kind of slash:
+    // runs can come from the other system)
+    let parts: Vec<&str> = old.split(['/', '\\']).filter(|x| !x.is_empty()).collect();
+    let inside = (0..parts.len())
+        .rev()
+        .filter(|i| matches!(parts[*i], "data" | "local" | "rigs" | "pipelines") && i + 1 < parts.len())
+        .map(|i| parts[i..].iter().collect::<PathBuf>())
+        .map(|x| (root.join(x), true));
+    let name = parts.last()?;
+    let beside = ["data/in", "local/rigs", "local/pipelines"].map(|d| (root.join(d).join(name), false));
+    let (found, sure) = inside.chain(beside).find(|x| x.0.exists())?;
+    // still where it was: only the very same recording in this folder is used instead
+    if p.exists() {
+        return (contents(p) == contents(&found)).then_some((found, true));
+    }
+    Some((found, sure))
+}
+
 /// Stop a run: SIGTERM to its runner (which stops the entry group cleanly). If the runner is
 /// gone but an entry still runs, SIGTERM that entry's process group directly.
 pub fn stop(detail: &RunDetail) -> Result<String, String> {
@@ -337,5 +381,35 @@ mod tests {
         let c =
             diagnosis(&m(&[("offpath.off_ghost", 0.5), ("offpath.clean_off_ghost", 0.35), ("offpath.off_psnr_cc", 20.6), ("offpath.clean_off_psnr_cc", 20.4)]));
         assert_eq!(c, vec!["cleanup: ghosts -30 %, beside-path PSNR cc -0.20 dB".to_string()]);
+    }
+
+    #[test]
+    fn finds_what_moved_with_the_folder() {
+        let base = std::env::temp_dir().join(format!("loom-moved-{}", std::process::id()));
+        let (root, other) = (base.join("new"), base.join("elsewhere"));
+        let put = |p: PathBuf, text: &str| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
+        };
+        put(root.join("data/in/vr/a.zip"), "a");
+        put(root.join("data/in/bag1/x.db3"), "same");
+        put(root.join("local/rigs/r.toml"), "r");
+        put(other.join("bag1/x.db3"), "same");
+        let sure = |s: &str| moved(&root, s).map(|p| p.1);
+        let at = |s: &str| moved(&root, s).map(|p| p.0.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/"));
+        assert_eq!(at("/gone/app/data/in/vr/a.zip").as_deref(), Some("data/in/vr/a.zip"));
+        assert_eq!(at(r"C:\Users\x\app\data\in\vr\a.zip").as_deref(), Some("data/in/vr/a.zip"));
+        assert_eq!(at("/gone/app/local/rigs/r.toml").as_deref(), Some("local/rigs/r.toml"));
+        assert_eq!(at("/gone/recordings/bag1").as_deref(), Some("data/in/bag1"), "copied into data/in");
+        assert_eq!((sure("/gone/recordings/bag1"), sure("/gone/app/data/in/vr/a.zip")), (Some(false), Some(true)), "only the name, the same place");
+        assert_eq!(at("/gone/data/in/other.zip"), None);
+        assert_eq!(at("data/in/vr/a.zip"), None, "nothing to do");
+        assert_eq!(at(&root.join("data/in/vr/a.zip").to_string_lossy()), None);
+        let old = other.join("bag1").to_string_lossy().into_owned();
+        assert_eq!(at(&old).as_deref(), Some("data/in/bag1"), "the same recording, here too");
+        assert_eq!(sure(&old), Some(true));
+        put(other.join("bag1/x.db3"), "another one");
+        assert_eq!(at(&old), None, "only the name is the same");
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }

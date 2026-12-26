@@ -207,11 +207,15 @@ impl NewRun {
     }
 
     /// Fill the form from an earlier run (Runs → "Load into New run").
-    pub fn load_request(&mut self, sh: &mut Shared, req: Request) {
+    pub fn load_request(&mut self, sh: &mut Shared, mut req: Request) {
+        let (moved, unsure) = crate::runs_view::follow_moved(&sh.root, &mut req);
         self.pipelines = Pipeline::list(&sh.root);
         self.load_setups(sh);
         let want = loom_core::util::resolve(&req.pipeline);
-        self.pipe_idx = self.pipelines.iter().position(|p| loom_core::util::resolve(p) == want).unwrap_or(0);
+        let Some(i) = self.pipelines.iter().position(|p| loom_core::util::resolve(p) == want) else {
+            return sh.error(format!("the pipeline of that run is not here any more: {}", rel(&sh.root, &req.pipeline)));
+        };
+        self.pipe_idx = i;
         self.load_pipeline(sh, true);
         self.inputs.extend(req.inputs);
         if let Some(p) = req.platform {
@@ -246,7 +250,10 @@ impl NewRun {
             }
         }
         self.dirty = true;
-        sh.note("settings loaded from the run, with a new run name");
+        if unsure.is_some() {
+            return sh.error(format!("settings loaded; {}. Check that this is the right recording", moved.unwrap_or_default()));
+        }
+        sh.note(moved.map_or("settings loaded from the run, with a new run name".to_string(), |m| format!("settings loaded; {m}")));
     }
 
     pub fn has_children(&self) -> bool {

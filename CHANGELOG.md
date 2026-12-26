@@ -24,6 +24,10 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
   old way.
 - The mapping step shows its progress (pictures placed). COLMAP's "Linear solver failure" and "Matrix not positive
   definite" warnings, which are normal and looked like an error, are summed up in one line.
+- `./setup.sh` asks at the end whether to add Sensorloom Studio to the app menu and the Desktop (`--desktop` and
+  `--no-desktop` answer beforehand).
+- Old runs work after the Sensorloom folder was moved: Load into New run and Try again find the recording, rig file
+  and pipeline in the new place. A pipeline that is gone is said so, where another one was opened before.
 - 3DGUT starts at most 8 processes that load pictures, instead of 24 on every computer.
 - A retry that fails for another reason is no longer reported as out of memory.
 - Fixed gsplat training stopping with "Ninja is required" (or "cannot import name 'csrc'") on computers without a
@@ -40,8 +44,6 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
   CUDA version" on anything but 13.0), picks a GCC that can build it, and leaves out Kaolin, which only 3dgrut's own
   demo viewer needs.
 - `./setup.sh --cuda DIR` with a toolkit that is not CUDA 13 says so at once, instead of failing later.
-- `./setup.sh` asks at the end whether to add Sensorloom Studio to the app menu and the Desktop (`--desktop` and
-  `--no-desktop` answer beforehand).
 
 ## 0.11.0 (2026-12-23)
 
