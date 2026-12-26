@@ -14,7 +14,7 @@ get_tool() {
   step "Downloading $what"
   mkdir -p "$ROOT/tools/bin"
   if ! echo "$MAMBA_SHA  $mamba" | sha256sum -c --quiet - >/dev/null 2>&1; then
-    curl -fsSL -o "$mamba" "$MAMBA_URL" || fail "could not download $MAMBA_URL (is there an internet connection?)"
+    curl -fsSL --retry 5 --retry-all-errors -o "$mamba" "$MAMBA_URL" || fail "could not download $MAMBA_URL (is there an internet connection?)"
     echo "$MAMBA_SHA  $mamba" | sha256sum -c --quiet - || fail "the download of micromamba is damaged; run this again"
     chmod +x "$mamba"
   fi

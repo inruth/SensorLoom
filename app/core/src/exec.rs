@@ -543,6 +543,9 @@ fn run_process(
     let grace = Duration::from_secs_f64(job.entry.stop_grace.max(0.0));
     let mut stdout = std::io::stdout();
     let has_gpu = !crate::util::gpu_query().is_empty();
+    // nvidia-smi cannot say what each program uses on Windows and in a container: then what the card uses more than before
+    let on_gpu = has_gpu && env.get("LOOM_DEVICE").is_some_and(|d| d == "cuda");
+    let (used_before, mut grown) = (on_gpu.then(crate::machine::gpu).flatten().map(|g| g.2), 0u64);
     let (mut peak_ram, mut peak_vram) = (0u64, 0u64);
     let mut last_sample = Instant::now() - Duration::from_secs(10);
     loop {
@@ -563,6 +566,9 @@ fn run_process(
             peak_ram = peak_ram.max(rss);
             if has_gpu && !pids.is_empty() {
                 peak_vram = peak_vram.max(crate::machine::pids_vram(&pids));
+                if let (0, Some(before), Some(now)) = (peak_vram, used_before, on_gpu.then(crate::machine::gpu).flatten()) {
+                    grown = grown.max(now.2.saturating_sub(before));
+                }
             }
         }
         if cancel.load(Ordering::SeqCst) {
@@ -586,6 +592,9 @@ fn run_process(
         Err(_) => -1,
     };
     let _ = log.flush();
+    if peak_vram == 0 && grown >= 100 {
+        peak_vram = grown; // less is the desktop's own coming and going
+    }
     Ok(Attempt { rc, cancelled: cancel.load(Ordering::SeqCst), peak_ram, peak_vram })
 }
 

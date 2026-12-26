@@ -31,7 +31,7 @@ fi
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 echo "downloading $URL"
-curl -fL --retry 3 --progress-bar -o "$tmp/$TAG.tar.gz" "$URL"
+curl -fL --retry 5 --retry-all-errors --progress-bar -o "$tmp/$TAG.tar.gz" "$URL"
 echo "$SHA256  $tmp/$TAG.tar.gz" | sha256sum -c --quiet - || { echo "checksum does not match; not unpacking" >&2; exit 1; }
 mkdir -p "$tmp/x"
 tar -xzf "$tmp/$TAG.tar.gz" -C "$tmp/x" --no-same-owner

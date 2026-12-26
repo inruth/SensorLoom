@@ -213,6 +213,7 @@ base_path="$PATH"
 grut_other_card=0
 grut_ready() {   # complete, and the version this Sensorloom wants: its installer builds for many minutes each time
   [ "$(git -C "$grut_dir" rev-parse HEAD 2>/dev/null)" = "$GRUT_COMMIT" ] || return 1
+  [ -x "$grut_dir/.venv/bin/slangc" ] || return 1   # its last step, which an installation that broke off lacks
   "$grut_dir/.venv/bin/python" -c 'import torch, tinycudann, ppisp, fused_ssim' >/dev/null 2>&1 || return 1
   # built for the card that is here now?
   local said; said="$("$grut_dir/.venv/bin/python" -c 'import torch, fused_ssim; x = torch.rand(1, 3, 32, 32, device="cuda"); fused_ssim.fused_ssim(x, x)' 2>&1 || true)"
@@ -298,6 +299,11 @@ elif [ "$do_grut" = 1 ]; then
   sed -i 's/^\( *\)13\.0\.2 | 13\.0 | 13)/\113 | 13.*)/' "$grut_dir/scripts/cuda_helper.sh"
   # Kaolin does not build with CUDA 13 on every system, and only 3dgrut's own demo viewer needs it
   sed -i -e '/^# Step 7: Build Kaolin/,/^# Step 8:/d' -e '/import kaolin/d' "$grut_dir/install_env_uv.sh"
+  # not every system has `which` and wget
+  sed -i -e 's/\$(which /$(command -v /g' -e 's/^\( *\)wget -O /\1curl -fL --retry 8 --retry-all-errors --retry-delay 3 --speed-limit 20000 --speed-time 20 -C - -o /' "$grut_dir"/install_env_uv.sh "$grut_dir"/scripts/*.sh
+  for t in /tmp/slang-*-linux-*.tar.gz; do   # it would use a download that broke off again and again
+    [ ! -f "$t" ] || tar -tzf "$t" >/dev/null 2>&1 || rm -f "$t"
+  done
   # tiny-cuda-nn does not compile with GCC 15 or newer
   grut_cc="${CC:-gcc}"; grut_cxx="${CXX:-g++}"
   if [ "$("$grut_cc" -dumpversion | cut -d. -f1)" -ge 15 ]; then
@@ -314,6 +320,13 @@ elif [ "$do_grut" = 1 ]; then
   stubs="$cuda/targets/x86_64-linux/lib/stubs"; [ -d "$stubs" ] || stubs="$cuda/lib64/stubs"
   (cd "$grut_dir" && CC="$grut_cc" CXX="$grut_cxx" LDFLAGS="-L$stubs ${LDFLAGS:-}" ./install_env_uv.sh)
   [ "$grut_dir" = "$HOME/src/3dgrut" ] || local_lines+=("[env]" "THREEDGRUT_DIR = \"$grut_dir\"")
+fi
+
+if [ "$do_grut" = 1 ] && uv pip show -q --python "$grut_dir/.venv/bin/python" opencv-python >/dev/null 2>&1; then
+  # the one it installs needs libraries of a desktop, which a server lacks
+  v="$(uv pip show --python "$grut_dir/.venv/bin/python" opencv-python 2>/dev/null | sed -n 's/^Version: //p')"
+  uv pip uninstall --python "$grut_dir/.venv/bin/python" opencv-python
+  uv pip install --python "$grut_dir/.venv/bin/python" --no-deps --reinstall "opencv-python-headless==$v"
 fi
 
 # ---- rig venv

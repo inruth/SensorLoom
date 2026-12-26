@@ -34,6 +34,9 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
   settings, the memory limits, the compiled code and the training. Before, these could each take another card. `CUDA_VISIBLE_DEVICES` limits the choice.
 - **Test for your graphics card**: `scripts/test_gpu.py` tries COLMAP and every trainer, and writes a short report without names or
   folders. `scripts/test-gpu.sh` does the same on a computer that has nothing installed yet, such as a rented one.
+- 3DGUT works on a Linux without desktop libraries, such as a rented server.
+- Runs on Windows and in containers show the graphics memory they used; before, it was missing.
+- Setup on Linux goes on with a download that broke off, and 3DGUT installs without `which` and `wget`.
 - Setup on Linux: works with a C++ compiler that is too new for CUDA (it downloads a fitting one), says when there is an NVIDIA card
   whose driver does not answer, builds 3DGUT again after a change of the graphics card, warns when the disk is too small, and works
   as root without sudo.

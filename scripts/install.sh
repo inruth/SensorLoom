@@ -118,8 +118,8 @@ if [ "$resume" = 0 ]; then
   # ---- download and check
   tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
   say "Downloading Sensorloom $newest"
-  curl -fL --progress-bar -o "$tmp/r.tar.gz" "$url"
-  curl -fsSL -o "$tmp/r.sha256" "$url.sha256"
+  curl -fL --retry 8 --retry-all-errors --retry-delay 3 -C - --progress-bar -o "$tmp/r.tar.gz" "$url"
+  curl -fsSL --retry 5 --retry-all-errors -o "$tmp/r.sha256" "$url.sha256"
   (cd "$tmp" && echo "$(cut -d' ' -f1 r.sha256)  r.tar.gz" | sha256sum -c --quiet -) || fail "checksum mismatch: download damaged, nothing changed"
   mkdir -p "$tmp/x" && tar -xzf "$tmp/r.tar.gz" -C "$tmp/x"
   src="$(find "$tmp/x" -mindepth 1 -maxdepth 1 -type d | head -1)"
