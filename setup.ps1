@@ -309,9 +309,11 @@ if ($ownFfmpeg) {
 
 Step 'Checking every module (bin\loom doctor)'
 $noRig = -not (Test-Path (Join-Path $Venvs 'rig\Scripts\python.exe'))   # what was not chosen is no problem
+Push-Location $Root   # else it checks another copy of Sensorloom, when setup is started from there
 & (Join-Path $Root 'bin\loom.cmd') doctor | ForEach-Object {
   if ($noRig) { $_ -replace '^MISSING  (\S+)  rig runtime: .*', '-        $1  not chosen (ROS recordings: -Rig)' } else { $_ }
 }
+Pop-Location
 Write-Host "`nDone. Steps marked MISSING above list what they still need."
 Write-Host 'Start the app: bin\loom-studio.exe'
 if ($SelfContained) { Remove-Item -Recurse -Force $env:UV_CACHE_DIR -ErrorAction SilentlyContinue }   # some GB, only useful during setup
