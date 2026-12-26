@@ -97,8 +97,9 @@ again at any time to add a part or to repair something; what is there already is
 builds the runner (`loom-cli`), for which it installs Rust for your user; that needs a C compiler
 (`build-essential`), which it offers to install.
 
-For scripts, options answer the questions: `--yes`, `--rig`, `--3dgut`, `--ros`, `--cpu`, `--desktop`, and `--venvs DIR`,
-`--3dgrut-dir DIR`, `--cuda DIR` for other folders (`./setup.sh --help`). Your own COLMAP is used if it is 3.12 or newer
+For scripts, options answer the questions: `--yes`, `--rig`, `--3dgut`, `--cpu`, `--desktop`, and `--venvs DIR`,
+`--3dgrut-dir DIR`, `--cuda DIR` for other folders (`./setup.sh --help`). `--ros` is only for modules of your own that
+use ROS 2 itself; no built-in step needs it. Your own COLMAP is used if it is 3.12 or newer
 and, with a GPU, built with CUDA. `bin/loom doctor` lists what each step needs and whether this machine has it, like the
 app's **Setup** tab.
 
@@ -107,7 +108,7 @@ and every trainer with the sample photos and writes a short report, without name
 installed yet, such as a rented one, `scripts/test-gpu.sh` installs the development version first.
 
 **Windows**: `setup.ps1` does the same, and downloads COLMAP and ffmpeg if they are not on PATH.
-`-Cpu` ignores the GPU, `-Rig` adds sensor rigs. A release brings gsplat compiled; from a git
+`-Cpu` ignores the GPU, `-Rig` adds ROS recordings: sensor rigs, or only a camera. A release brings gsplat compiled; from a git
 checkout it is compiled here, which needs Visual Studio Build Tools and the CUDA 13 toolkit.
 
 ```powershell
@@ -115,8 +116,8 @@ powershell -ExecutionPolicy Bypass -File setup.ps1
 bin\loom doctor
 ```
 
-Inria 3DGS, 3DGUT and the ROS steps are Linux only; rig recordings (ROS 1 / ROS 2 bags) work on Windows
-through `-Rig`.
+Inria 3DGS and 3DGUT are Linux only. Everything else works on Windows too, ROS 1 / ROS 2 recordings included
+(`-Rig`; ROS itself is not needed).
 
 ## Your own rig
 
@@ -125,13 +126,16 @@ topics, and where each sits on the rig, or let the recording's `/tf_static` and 
 say. No code. Then:
 
 ```bash
-./setup.sh --rig       # once (or answer yes to sensor rigs); reads ROS 1 / ROS 2 bags without a ROS install
+./setup.sh --rig       # once (or answer yes to ROS recordings; Windows: setup.ps1 -Rig). No ROS install needed
 bin/loom pipeline pipelines/rig_to_splat.toml --input bag=<recording> --input rig=<rig file>
 ```
 
 It works out the trajectory (LiDAR + IMU), builds the LiDAR map, poses every camera frame and
 draws the map over a few frames so you can check the calibration by eye. In the app, **Rigs** >
-**New custom rig** makes the rig file from a recording: pick each sensor's model, or add your own. `docs/RIGS.md` has the
+**New custom rig** makes the rig file from a recording: pick each sensor's model, or add your own.
+
+Long walk on one level floor? **Close loops** (`--enable loop`) straightens a trajectory that drifts. To train later or
+on another computer, `pipelines/rig_to_dataset.toml` stops before the training. `docs/RIGS.md` describes both, the
 rig file format and a worked example (`rigs/examples/smapper-light.toml`, on a public dataset).
 
 Keep your rig files in `local/rigs/` (ignored by git). Rigs that need their own code get a

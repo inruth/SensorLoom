@@ -8,11 +8,13 @@
 python = "python3"
 
 [runtimes.rig]
-# fusion.rig: rosbags, rko-lio, KISS-ICP, opencv, scipy (./setup.sh --rig); no ROS install needed
+# everything that reads ROS recordings (fusion.rig, ingest.ros2bag, slam.loop2d): rosbags, rko-lio, KISS-ICP, av,
+# opencv, scipy (./setup.sh --rig, setup.ps1 -Rig); no ROS install needed
 python = "~/venvs/rig/bin/python"
 
 [runtimes.ros]
-# ROS 2 (rosbag2_py, rclpy, foxglove_msgs) + av, opencv, scipy, pyyaml
+# only for your own modules in local/ that import rosbag2_py or run ROS nodes; no built-in step uses it.
+# Linux, with ROS 2 in /opt/ros (./setup.sh --ros): its Python packages + av, opencv, scipy, pyyaml
 python = "~/venvs/ros/bin/python"
 # add colcon overlays a fusion module needs (e.g. a LIO package) in config/local.toml
 source = ["/opt/ros/lyrical/setup.bash"]

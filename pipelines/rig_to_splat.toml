@@ -14,7 +14,7 @@ order = 3
 
 [inputs]
 rig = { type = "rig_file", help = "the rig file: sensors, topics, calibration (docs/RIGS.md)" }
-bag = { type = "ros2bag", help = "one recording of the rig (rosbag2 folder)" }
+bag = { type = "ros2bag", help = "one recording of the rig (the folder with its .mcap / .db3 / ROS 1 .bag, or that file)" }
 
 [select]
 platform = "auto"
@@ -34,16 +34,22 @@ entry  = "odometry"
 inputs = { bag = "$bag", rig = "rig_inspect.rig" }
 
 [[node]]
+id       = "loop"
+module   = "slam.loop2d"
+optional = true                      # option "loop"
+inputs   = { bag = "$bag", rig = "rig_inspect.rig", trajectory = "rig_odometry.trajectory" }
+
+[[node]]
 id     = "rig_map"
 module = "fusion.rig"
 entry  = "map"
-inputs = { bag = "$bag", rig = "rig_inspect.rig", trajectory = "rig_odometry.trajectory" }
+inputs = { bag = "$bag", rig = "rig_inspect.rig", trajectory = ["loop.trajectory", "rig_odometry.trajectory"] }
 
 [[node]]
 id     = "rig_views"
 module = "fusion.rig"
 entry  = "views"
-inputs = { bag = "$bag", rig = "rig_inspect.rig", trajectory = "rig_odometry.trajectory", map = "rig_map.map" }
+inputs = { bag = "$bag", rig = "rig_inspect.rig", trajectory = ["loop.trajectory", "rig_odometry.trajectory"], map = "rig_map.map" }
 
 [[node]]
 id     = "rig_check"
@@ -115,6 +121,12 @@ id     = "score"
 label  = "Score on held-out views"
 help   = "keep every 8th view out of training and compare it with the render (PSNR, SSIM, LPIPS), and look for fog beside the path"
 enable = ["split", "render", "eval", "fog"]
+
+[[option]]
+id     = "loop"
+label  = "Close loops (one level floor)"
+help   = "straighten a trajectory that drifts on longer walks, by matching the walls seen again; only for a walk on one floor without ramps or stairs"
+enable = ["loop"]
 
 [[option]]
 id     = "people"

@@ -11,7 +11,7 @@ sensorloom/
 ├── bin/loom                    the runner (list / show / run / pipeline / status / doctor): runs loom-cli
 ├── app/                       Sensorloom Studio (Rust desktop app), loom-cli and loom-core (the runner)
 ├── config/
-│   ├── runtimes.toml          Python runtimes that do not depend on CUDA (rig, ros, system)
+│   ├── runtimes.toml          Python runtimes that do not depend on CUDA (rig, system; ros for your own modules)
 │   └── local.example.toml     copy to local.toml for machine-specific paths (git-ignored)
 ├── data/
 │   ├── in/                    inputs: videos, bags, trajectories, maps (git-ignored)
@@ -32,7 +32,7 @@ sensorloom/
 │   ├── ingest/video/          any video -> frames (sharpest-of-N pick)          (pick one)
 │   ├── dataset/upright/       stands every scene upright before training
 │   ├── ingest/quest/          headset capture -> posed photos + depth point cloud
-│   ├── ingest/ros2bag/        any rosbag2 -> sensor inventory, frames, imu.csv
+│   ├── ingest/ros2bag/        any ROS bag -> sensor inventory, frames, imu.csv (no ROS needed)
 │   ├── sfm/colmap/            frames -> COLMAP dataset (masks undistorted too)
 │   ├── dataset/holdout_split/ train / test split by capture moment             (any)
 │   ├── dataset/people_masks/  cut people out of masks (Mask R-CNN)              (any)
@@ -47,6 +47,7 @@ sensorloom/
 │   ├── video_to_splat.toml       From "Video file"                      Setup "Generic"
 │   ├── colmap_to_splat.toml      From "Photos with camera poses (COLMAP)" (e.g. the sample)
 │   ├── rig_to_splat.toml         From "Sensor rig"                      any LiDAR + camera (+ IMU) rig
+│   ├── rig_to_dataset.toml       From "Sensor rig", To "Dataset (train later)": stops before training
 │   ├── rig_check.toml            the same, first 30 s, calibration check picture only (Rigs > New custom rig)
 │   ├── quest_to_splat.toml       From a headset capture                 Setup "Headset poses and depth"
 │   ├── ros2bag_to_splat.toml     From "Sensor rig"                      Setup "One camera, no LiDAR"
@@ -93,6 +94,9 @@ bin/loom pipeline pipelines/video_to_splat.toml --input video=data/in/clip.mp4 -
 bin/loom pipeline pipelines/quest_to_splat.toml --input capture=data/in/my_capture.zip   # headset capture
 bin/loom pipeline pipelines/ros2bag_to_splat.toml --input bag=data/in/my_bag \
     --set frames.equirect_views=4 --set sfm.camera_model=PINHOLE --select trainers=3dgut
+
+# a rig from its rig file: prepare now, train later or on another computer (docs/RIGS.md)
+bin/loom pipeline pipelines/rig_to_dataset.toml --input bag=data/in/my_rig_bag --input rig=local/rigs/my_rig.toml --name my_scan
 
 # your rig, with LiDAR depth supervision
 bin/loom pipeline local/pipelines/myrig.toml --input bag=data/in/my_rig_bag --enable depth

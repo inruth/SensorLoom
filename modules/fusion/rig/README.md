@@ -13,9 +13,10 @@ format and a walk-through are in `docs/RIGS.md`.
 | `views` | `bag`, `rig.json`, `trajectory`, `map` | `dataset/`, coloured `map.ply` |
 | `check` | `dataset`, `map` | `check.jpg` |
 
-Runs in the `rig` runtime (`./setup.sh --rig`): rosbags reads ROS 1 and ROS 2 bags without a
-ROS install; rko-lio (MIT) and KISS-ICP (MIT) come from PyPI. `rigfile.py` holds the shared code
-(rig file checks, transforms, trajectory interpolation, camera models, bag reading).
+Runs in the `rig` runtime (`./setup.sh --rig`, Windows `setup.ps1 -Rig`): rosbags reads ROS 1 and
+ROS 2 bags without a ROS install; rko-lio (MIT) and KISS-ICP (MIT) come from PyPI. `rigfile.py` holds
+the shared code (rig file checks, transforms, trajectory interpolation, camera models);
+`lib/loom_bag.py` reads the recordings.
 
 Tested on SMapper Light `IN_SMALL_01` (Ouster OS0-64 + IMU, four 640 x 480 cameras; 89 s
 indoors, 27 m walked): odometry 22 s, trajectory within 17 cm RMS of the dataset's ground truth;

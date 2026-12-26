@@ -3,24 +3,23 @@ id          = "slam.loop2d"
 name        = "2D loop closure"
 category    = "slam"
 select      = "many"
-os          = "linux"           # needs a ROS 2 install
-description = "Correct heading / position drift of any LiDAR trajectory on one level floor: cut the walk into short submaps (locally consistent), turn each into a 2D wall image (slice between floor and ceiling, seen from above), place each submap by matching its walls against everything placed so far, then solve a small 2D pose graph (x, y, heading) and write the corrected trajectory. Height, roll and pitch stay as they were. Writes plan views before / after to check by eye. No rig parameters: any ros2bag with a PointCloud2 topic and a TUM trajectory of that LiDAR."
+description = "Correct heading / position drift of any LiDAR trajectory on one level floor: cut the walk into short submaps (locally consistent), turn each into a 2D wall image (slice between floor and ceiling, seen from above), place each submap by matching its walls against everything placed so far, then solve a small 2D pose graph (x, y, heading) and write the corrected trajectory. Height, roll and pitch stay as they were. Writes plan views before / after to check by eye. No rig parameters: any ros2bag with a PointCloud2 topic and a TUM trajectory of that LiDAR, or of the rig with its rig.json."
 requires    = []
 
 [check]                  # what `loom doctor` and Sensorloom Studio's Setup screen verify
-imports = { ros = ["rosbag2_py", "rclpy", "sensor_msgs", "scipy", "numpy"] }
-hint    = "ROS 2 runtime: ./setup.sh --ros."
+imports = { rig = ["rosbags", "scipy", "cv2", "numpy"] }
+hint    = "Rig runtime (no ROS install needed): tick Sensor rigs in the Setup tab, or run setup with --rig (Windows: -Rig)."
 
 [entries.main]
 run     = "loop2d.py"
-runtime = "ros"
-inputs  = { bag = "ros2bag", trajectory = "tum_trajectory" }
+runtime = "rig"
+inputs  = { bag = "ros2bag", trajectory = "tum_trajectory", rig = "json?" }   # rig: fusion.rig's rig.json, when the trajectory is that of the rig and not of the LiDAR
 outputs = { trajectory = { type = "tum_trajectory", path = "trajectory.tum" }, report = { type = "report", path = "." } }
 
 [params.lidar_topic]
 type = "str"
 default = ""
-help = "PointCloud2 topic; empty = the first PointCloud2 topic in the bag."
+help = "PointCloud2 topic; empty = the LiDAR of the rig, or the first PointCloud2 topic in the bag."
 
 [params.up]
 type = "str"

@@ -1,5 +1,5 @@
 # Any ROS 2 bag with a camera topic -> COLMAP -> splat. No rig-specific code; for a known
-# sensor rig with LiDAR poses use its fusion pipeline instead (see modules/fusion/_template).
+# sensor rig with LiDAR poses use rig_to_splat.toml, or your own pipeline (see docs/templates).
 #   bin/loom pipeline pipelines/ros2bag_to_splat.toml --input bag=data/in/my_bag \
 #       [--set frames.camera_topic=/cam/image_raw] [--set frames.equirect_views=4 --set sfm.camera_model=PINHOLE]
 name        = "ROS 2 bag to splat"
@@ -13,7 +13,7 @@ help  = "uses only the camera topic for now (COLMAP poses); IMU / GPS not used y
 order = 4
 
 [inputs]
-bag = { type = "ros2bag", help = "rosbag2 folder (metadata.yaml + .mcap / .db3)" }
+bag = { type = "ros2bag", help = "one recording: the folder with its .mcap / .db3 / ROS 1 .bag, or that file" }
 
 [select]
 platform = "auto"

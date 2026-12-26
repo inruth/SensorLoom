@@ -65,20 +65,30 @@ pub fn installing() -> bool {
 /// The parts of the setup script that are a choice: option, name, what it is for, its runtime.
 fn parts() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
     if cfg!(windows) {
-        return vec![("-Rig", "Sensor rigs", "LiDAR + cameras, from ROS recordings; ROS itself is not needed", "rig")];
+        return vec![("-Rig", "Sensor rigs", "ROS recordings: LiDAR + cameras, or only a camera; ROS itself is not needed", "rig")];
     }
     vec![
-        ("--rig", "Sensor rigs", "LiDAR + cameras, from ROS recordings; ROS itself is not needed", "rig"),
+        ("--rig", "Sensor rigs", "ROS recordings: LiDAR + cameras, or only a camera; ROS itself is not needed", "rig"),
         ("--3dgut", "NVIDIA 3DGUT", "a third trainer, for wide-angle lenses; some GB more, takes a while to install; NVIDIA GPU only", "grut"),
-        ("--ros", "ROS 2 bags, one camera", "needs ROS 2 on this computer (/opt/ros)", "ros"),
     ]
+}
+
+/// ROS 2 itself: only people's own modules use it, and `setup.sh --ros` in a terminal adds it.
+const ROS: &str = "ros";
+
+/// A runtime that not every installation has.
+fn optional(rt: &str) -> bool {
+    rt == ROS || parts().iter().any(|p| p.3 == rt)
+}
+
+/// The optional runtime that this line of a check says is not there.
+fn absent(missing: &str) -> Option<&str> {
+    missing.split_once(" runtime: ").filter(|(rt, e)| optional(rt) && e.ends_with(" not found")).map(|x| x.0)
 }
 
 /// A step that only lacks a part nobody asked for: not a problem to report.
 fn left_out(m: &loom_core::doctor::ModuleCheck) -> bool {
-    !m.ok
-        && !m.missing.is_empty()
-        && m.missing.iter().all(|x| parts().iter().any(|p| x.starts_with(&format!("{} runtime: ", p.3)) && x.ends_with(" not found")))
+    !m.ok && !m.missing.is_empty() && m.missing.iter().all(|x| absent(x).is_some())
 }
 
 /// How many steps lack something that belongs to every installation.
@@ -88,7 +98,7 @@ fn problems(r: &Report) -> usize {
 
 /// The command that installs what is missing and the ticked parts.
 fn setup_command(root: &std::path::Path, ticked: &[&str]) -> std::process::Command {
-    // the choice of the processor on a computer with a GPU stays
+    // the choice of the processor on a computer with a GPU stays; a remembered --ros, setup.sh keeps by itself
     let before = std::fs::read_to_string(root.join("config/setup-options")).unwrap_or_default();
     let keep = |o: &str| before.split_whitespace().any(|x| x == o);
     let mut c;
@@ -237,9 +247,7 @@ pub fn ui(ui: &mut egui::Ui, sh: &mut Shared) {
             ui.label(RichText::new("Python environments").strong());
             egui::Grid::new("rt").striped(true).show(ui, |ui| {
                 // a part that was not chosen is no error
-                for (rt, i) in
-                    r.runtimes.iter().filter(|(rt, i)| !(i.error.as_ref().is_some_and(|e| e.ends_with(" not found")) && parts().iter().any(|p| p.3 == *rt)))
-                {
+                for (rt, i) in r.runtimes.iter().filter(|(rt, i)| !(i.error.as_ref().is_some_and(|e| e.ends_with(" not found")) && optional(rt))) {
                     ui.label(if i.error.is_some() { RichText::new("✖").color(RED) } else { RichText::new("✔").color(GREEN) });
                     ui.label(RichText::new(rt).strong());
                     ui.label(RichText::new(i.python.as_deref().unwrap_or("-")).monospace());
@@ -272,7 +280,12 @@ pub fn ui(ui: &mut egui::Ui, sh: &mut Shared) {
                     ui.label(RichText::new(name).color(GRAY));
                 });
                 if left_out(m) {
-                    ui.indent(id, |ui| ui.label(RichText::new("not installed; tick its part above to add it").color(GRAY)));
+                    let how = if m.missing.iter().any(|x| absent(x) == Some(ROS)) {
+                        "needs ROS 2 itself (Linux): install it, then run ./setup.sh --ros in a terminal"
+                    } else {
+                        "not installed; tick its part above to add it"
+                    };
+                    ui.indent(id, |ui| ui.label(RichText::new(how).color(GRAY)));
                 } else if !m.ok {
                     ui.indent(id, |ui| {
                         for x in &m.missing {
@@ -299,5 +312,15 @@ mod tests {
         } else {
             assert_eq!(args, ["/nowhere/setup.sh", "--yes", "--no-desktop", "--rig"]);
         }
+    }
+
+    #[test]
+    fn a_module_without_its_optional_runtime_is_no_problem() {
+        let check = |missing: &str| loom_core::doctor::ModuleCheck { missing: vec![missing.into()], ..Default::default() };
+        assert!(super::left_out(&check("rig runtime: /v/rig/bin/python not found")));
+        assert!(super::left_out(&check("ros runtime: /v/ros/bin/python not found")));
+        assert!(!super::left_out(&check("gs runtime: /v/3dgs/bin/python not found")));
+        assert!(!super::left_out(&check("rig: av (ModuleNotFoundError)")));
+        assert!(!super::parts().iter().any(|p| p.3 == super::ROS), "no built-in step needs ROS 2");
     }
 }

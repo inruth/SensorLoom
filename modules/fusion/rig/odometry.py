@@ -154,6 +154,7 @@ else:
     t, T = run_lidar()
 if len(t) < 2:
     sys.exit('odometry: no trajectory (fewer than two poses)')
+t = t + lidar['time_offset_s']  # the same clock as the points and pictures of the next steps
 write_tum(os.path.join(OUT, 'trajectory.tum'), t, T)
 path_m = float(np.linalg.norm(np.diff(T[:, :3, 3], axis=0), axis=1).sum())
 print(f'{len(t)} poses over {t[-1] - t[0]:.1f} s, {path_m:.1f} m travelled')

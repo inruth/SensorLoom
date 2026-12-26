@@ -1029,7 +1029,7 @@ fn list_data_in(root: &Path) -> Vec<String> {
     let mut v = Vec::new();
     for n in names(&base) {
         let p = base.join(&n);
-        if p.is_dir() && loom_core::kinds::check("ros2bag", &p.to_string_lossy()).is_some() {
+        if p.is_dir() && !p.join("metadata.yaml").exists() {
             v.extend(names(&p).into_iter().filter(|c| loom_core::kinds::check("ros2bag", &p.join(c).to_string_lossy()).is_none()).map(|c| format!("{n}/{c}")));
         }
         v.push(n);

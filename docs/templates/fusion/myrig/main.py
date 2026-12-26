@@ -23,9 +23,18 @@ def frames():
             (one dict per physical camera; reuse the same dict for all its frames)
     qvec, tvec: world -> camera rotation (w, x, y, z) and translation, COLMAP convention
 
-    Typical rig: read P('camera_topic') from the bag, take every P('frame_step')-th frame, look up
-    the pose at its timestamp in your trajectory (LIO / SLAM / GNSS) and apply your
-    camera <- LiDAR extrinsic. Undistort here if your camera is not a pinhole.
+    Typical rig: take every P('frame_step')-th frame of P('camera_topic'), look up the pose at its
+    time in your trajectory (LIO / SLAM / GNSS) and apply your camera <- LiDAR extrinsic.
+    Undistort here if your camera is not a pinhole. lib/loom_bag.py reads the recording:
+
+        import loom_bag
+        bag, topic = loom_bag.open_bag(BAG), P('camera_topic')
+        msgtype = loom_bag.topics(bag)[topic][0]            # {topic: (message type, count)}
+        for n, (t, img) in enumerate(loom_bag.camera_frames(bag, topic, msgtype)):
+            if n % int(P('frame_step')) == 0:               # t: seconds, img: BGR
+                qvec, tvec = ...                            # your world -> camera pose at time t
+                yield f'cam0/{n:05d}.png', img, camera, qvec, tvec
+        bag.close()
     """
     raise NotImplementedError('fill in frames() in ' + os.path.join(E['LOOM_MODULE_DIR'], 'main.py'))
     yield
@@ -33,7 +42,14 @@ def frames():
 
 def map_points():
     """TODO: return an N x 6 array (x y z r g b, world frame) to start training from and to
-    check splats against: your LiDAR map, or np.zeros((0, 6)) if you have none."""
+    check splats against: your LiDAR map, or np.zeros((0, 6)) if you have none.
+
+        import loom_bag
+        bag = loom_bag.open_bag(BAG)
+        for t, msg in loom_bag.messages(bag, P('lidar_topic')):
+            xyz, times = loom_bag.cloud(msg)                # N x 3 in the LiDAR's frame (m), time of each point (s)
+            ...                                             # to the world frame with your trajectory
+    """
     raise NotImplementedError('fill in map_points() in ' + os.path.join(E['LOOM_MODULE_DIR'], 'main.py'))
 
 

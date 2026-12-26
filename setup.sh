@@ -6,9 +6,9 @@
 #   ./setup.sh --yes        does not ask: what was chosen before, else videos, photos and headset captures
 #
 # The answers as options (also without questions; what was installed before stays):
-#   --rig                   sensor rigs from a rig file (LiDAR, cameras, IMU; ROS 1 / ROS 2 recordings, no ROS needed)
+#   --rig                   ROS 1 / ROS 2 recordings: sensor rigs (LiDAR, cameras, IMU) or only a camera; no ROS needed
 #   --3dgut                 the trainer NVIDIA 3DGUT (needs an NVIDIA GPU; slow to install)
-#   --ros                   the camera of ROS 2 bags (needs ROS 2 installed in /opt/ros)
+#   --ros                   only for your own modules that use ROS 2 itself (needs it in /opt/ros); includes --rig
 #   --all                   all of the above
 #   --cpu                   do not use the NVIDIA GPU (chosen by itself when there is none)
 #   --desktop, --no-desktop add Sensorloom Studio to the app menu and the Desktop, or do not
@@ -93,8 +93,9 @@ before="$ROOT/config/setup-options"; had=" $(cat "$before" 2>/dev/null || true) 
 [[ "$had" != *" --all "* ]] || had+="--rig --3dgut --ros "
 had() { [[ "$had" == *" $1 "* ]]; }
 if [ "$yes" = 1 ] && [ "$cpu$do_rig$do_grut$do_ros" = 0000 ]; then
-  ! had --cpu || cpu=1; ! had --rig || do_rig=1; ! had --3dgut || do_grut=1; ! had --ros || do_ros=1
+  ! had --cpu || cpu=1; ! had --rig || do_rig=1; ! had --3dgut || do_grut=1
 fi
+! had --ros || do_ros=1   # not asked about: remembered, it stays
 
 # ---- the questions (only in a terminal, and when no option answered them)
 yesno() {   # yesno QUESTION Y|N: the default is what Enter answers
@@ -114,6 +115,8 @@ apt_install() {   # apt_install PACKAGE "WHAT IS MISSING": asks, then installs i
 }
 was() { if had "$1"; then echo Y; else echo N; fi; }
 [ "$ask" = 1 ] && [ -t 1 ] && { exec 3</dev/tty; } 2>/dev/null || ask=0
+# before, --ros was for bags with one camera, which the rig environment reads now
+[ "$do_ros" = 0 ] || [ "$ask" = 1 ] || do_rig=1
 if [ "$ask" = 1 ]; then
   printf '\nSensorloom setup\n\n'
   if [ -z "$gpu_name" ]; then
@@ -127,13 +130,13 @@ if [ "$ask" = 1 ]; then
   fi
   echo "Free space:     $(df -h --output=avail "$ROOT" | tail -1 | tr -d ' ') (needs about 15 GB)"
   printf '\nVideos, photos and headset captures always work. What else do you need?\n(Enter takes the answer in capitals; run ./setup.sh again to add something later.)\n\n'
-  if yesno "Sensor rigs: LiDAR + cameras, from ROS recordings (ROS itself is not needed)?" "$(was --rig)"; then do_rig=1; fi
+  if had --rig || had --ros; then d=Y; else d=N; fi
+  if yesno "ROS recordings: sensor rigs (LiDAR + cameras), or only a camera (ROS itself is not needed)?" "$d"; then do_rig=1; fi
   if [ -n "$gpu_name" ] && [ "$old_gpu" = 0 ]; then
     if had --cpu; then d=N; else d=Y; fi
     if ! yesno "Use the graphics card for training?" "$d"; then cpu=1; fi
     if [ "$cpu" = 0 ] && yesno "NVIDIA 3DGUT, a third trainer for wide-angle lenses (some GB more, takes a while to install)?" "$(was --3dgut)"; then do_grut=1; fi
   fi
-  if [ -n "$(ls /opt/ros 2>/dev/null)" ] && yesno "ROS 2 bags with one camera and no LiDAR (uses your ROS 2)?" "$(was --ros)"; then do_ros=1; fi
   if [ "$icon" = ask ] && [ -z "${LOOM_INSTALLER:-}" ]; then
     if yesno "Add Sensorloom Studio to the app menu and the Desktop?" Y; then icon=yes; else icon=no; fi
   fi
@@ -145,7 +148,7 @@ fi
 opts=(); [ "$cpu" = 0 ] || opts+=(--cpu)
 if [ "$do_rig" = 1 ] || { [ "$ask" = 0 ] && had --rig; }; then opts+=(--rig); fi
 if [ "$cpu" = 0 ] && { [ "$do_grut" = 1 ] || { [ "$ask" = 0 ] && had --3dgut; }; }; then opts+=(--3dgut); fi
-if [ "$do_ros" = 1 ] || { [ "$ask" = 0 ] && had --ros; }; then opts+=(--ros); fi
+[ "$do_ros" = 0 ] || opts+=(--ros)
 mkdir -p "$ROOT/config" && echo "${opts[*]}${dirs[*]:+ ${dirs[*]}}" > "$before"
 
 # ---- preflight
@@ -338,10 +341,15 @@ if [ "$do_rig" = 1 ]; then
   [ "$rig" = "$HOME/venvs/rig" ] || local_lines+=("[runtimes.rig]" "python = \"$rig/bin/python\"")
 fi
 
-# ---- ros venv
+# ---- ros venv: only for people's own modules
 if [ "$do_ros" = 1 ]; then
   distro="$(ls /opt/ros 2>/dev/null | sort | tail -1 || true)"
-  [ -n "$distro" ] && [ -f "/opt/ros/$distro/setup.bash" ] || fail "ROS 2 not found in /opt/ros: install it first (docs.ros.org), then rerun with --ros."
+  if [ -z "$distro" ] || [ ! -f "/opt/ros/$distro/setup.bash" ]; then
+    echo "note: ROS 2 is not in /opt/ros, so nothing was set up for your own modules that use it (--ros). ROS recordings work without it. If you need it, install ROS 2 (docs.ros.org) and run this again; if not, remove --ros from config/setup-options."
+    do_ros=0
+  fi
+fi
+if [ "$do_ros" = 1 ]; then
   ros="$venvs/ros"
   step "ros venv: $ros (ROS 2 $distro, system Python + av)"
   [ -x "$ros/bin/python" ] || uv venv --system-site-packages --python /usr/bin/python3 "$ros"
@@ -371,9 +379,9 @@ fi
 rm -f "$ROOT/config/setup-unfinished"   # from scripts/install.sh
 step "Checking every module (bin/loom doctor)"
 left_out=(-e '')   # what was not chosen is no problem
-[ -x "$venvs/rig/bin/python" ] || left_out+=(-e 's/^MISSING  \([^ ]*\)  rig runtime: .*/-        \1  not chosen (sensor rigs)/')
+[ -x "$venvs/rig/bin/python" ] || left_out+=(-e 's/^MISSING  \([^ ]*\)  rig runtime: .*/-        \1  not chosen (ROS recordings: --rig)/')
 [ -x "$grut_dir/.venv/bin/python" ] || left_out+=(-e 's/^MISSING  \([^ ]*\)  grut runtime: .*/-        \1  not chosen (3DGUT)/')
-[ -x "$venvs/ros/bin/python" ] || left_out+=(-e 's/^MISSING  \([^ ]*\)  ros runtime: .*/-        \1  not chosen (ROS 2 bags)/')
+[ -x "$venvs/ros/bin/python" ] || left_out+=(-e 's/^MISSING  \([^ ]*\)  ros runtime: .*/-        \1  not chosen (ROS 2 for your own modules: --ros)/')
 "$ROOT/bin/loom" doctor | sed "${left_out[@]}" || true
 
 # ---- Sensorloom Studio in the app menu and on the Desktop

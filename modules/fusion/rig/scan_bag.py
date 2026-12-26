@@ -15,7 +15,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.environ['LOOM_ROOT'], 'lib'))
 import loom  # noqa: E402
-from rigfile import CAMERA_MSGS, IMU_MSG, INFO_MSG, LIDAR_MSG, TF_MSG, VIDEO_MSG, find_camera_info, first_image, frame_id, messages, open_bag, topics  # noqa: E402
+from rigfile import CAMERA_MSGS, IMU_MSG, INFO_MSG, LIDAR_MSG, TF_MSG, RigError, VIDEO_MSG, find_camera_info, first_image, frame_id, messages, open_bag, topics  # noqa: E402
 
 E = os.environ
 OUT = E['LOOM_OUT']
@@ -41,7 +41,10 @@ def accel_size(reader, topic, n=200):
 
 
 loom.stage('scan')
-reader = open_bag(E['LOOM_IN_BAG'])
+try:
+    reader = open_bag(E['LOOM_IN_BAG'])
+except RigError as e:
+    sys.exit(str(e))
 try:
     tp = topics(reader)
     span = (reader.end_time - reader.start_time) * 1e-9

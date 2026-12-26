@@ -1,0 +1,88 @@
+# The first half of rig_to_splat.toml: a posed COLMAP dataset from a rig recording, no training. Train it
+# later, with other settings or on another computer (copy the folder), with colmap_to_splat.toml.
+#   bin/loom pipeline pipelines/rig_to_dataset.toml --input bag=<recording> --input rig=<rig file> --name my_scan
+#   bin/loom pipeline pipelines/colmap_to_splat.toml --input dataset=data/out/my_scan/upright/dataset
+name        = "Sensor rig to dataset"
+description = "A rig file and one recording: trajectory, LiDAR map and posed camera views as a COLMAP dataset, to train later or elsewhere."
+
+[menu]                   # Sensorloom Studio New run: From -> To -> Setup
+from  = "Sensor rig"
+to    = "Dataset (train later)"
+setup = "LiDAR + cameras (any rig)"
+help  = "stops before the training; train the folder it makes with From: Photos with camera poses, here or on another computer"
+order = 6
+
+[inputs]
+rig = { type = "rig_file", help = "the rig file: sensors, topics, calibration (docs/RIGS.md)" }
+bag = { type = "ros2bag", help = "one recording of the rig (the folder with its .mcap / .db3 / ROS 1 .bag, or that file)" }
+
+[select]
+platform = "auto"
+profiles = "auto"
+
+[[node]]
+id     = "rig_inspect"
+module = "fusion.rig"
+entry  = "inspect"
+inputs = { bag = "$bag", rig = "$rig" }
+
+[[node]]
+id     = "rig_odometry"
+module = "fusion.rig"
+entry  = "odometry"
+inputs = { bag = "$bag", rig = "rig_inspect.rig" }
+
+[[node]]
+id       = "loop"
+module   = "slam.loop2d"
+optional = true                      # option "loop"
+inputs   = { bag = "$bag", rig = "rig_inspect.rig", trajectory = "rig_odometry.trajectory" }
+
+[[node]]
+id     = "rig_map"
+module = "fusion.rig"
+entry  = "map"
+inputs = { bag = "$bag", rig = "rig_inspect.rig", trajectory = ["loop.trajectory", "rig_odometry.trajectory"] }
+
+[[node]]
+id     = "rig_views"
+module = "fusion.rig"
+entry  = "views"
+inputs = { bag = "$bag", rig = "rig_inspect.rig", trajectory = ["loop.trajectory", "rig_odometry.trajectory"], map = "rig_map.map" }
+
+[[node]]
+id     = "rig_check"
+module = "fusion.rig"
+entry  = "check"
+inputs = { dataset = "rig_views.dataset", map = "rig_views.map" }
+
+[[node]]
+id       = "upright"
+module   = "dataset.upright"
+optional = true
+enabled  = true                      # option "upright", on by default
+inputs   = { dataset = "rig_views.dataset", points = "rig_views.map" }
+
+[[node]]
+id       = "people"
+module   = "dataset.people_masks"
+optional = true                      # option "people"
+inputs   = { dataset = ["upright.dataset", "rig_views.dataset"] }
+
+[[option]]
+id     = "loop"
+label  = "Close loops (one level floor)"
+help   = "straighten a trajectory that drifts on longer walks, by matching the walls seen again; only for a walk on one floor without ramps or stairs"
+enable = ["loop"]
+
+[[option]]
+id     = "people"
+label  = "Mask people"
+help   = "cut people out of the views (Mask R-CNN), including whoever carries the rig"
+enable = ["people"]
+
+[[option]]
+id     = "upright"
+label  = "Stand the scene upright"
+help   = "turn it so the splat opens with the floor level and the walls square; off = keep the source's own coordinates"
+enable = ["upright"]

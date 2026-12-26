@@ -83,6 +83,8 @@ jobs:
           bin/loom pipeline pipelines/ros2bag_to_splat.toml --input bag=/tmp/bag --name ci --profile rtx4090 --dry-run
           bin/loom pipeline pipelines/colmap_to_splat.toml --input dataset=/tmp/ds --name ci --enable split --enable render --enable eval --dry-run
           bin/loom pipeline pipelines/rig_to_splat.toml --input bag=/tmp/bag --input rig=rigs/examples/smapper-light.toml --name ci --enable depth --enable cleanup --dry-run
+          bin/loom pipeline pipelines/rig_to_splat.toml --input bag=/tmp/bag --input rig=rigs/examples/smapper-light.toml --name ci --enable loop --dry-run
+          bin/loom pipeline pipelines/rig_to_dataset.toml --input bag=/tmp/bag --input rig=rigs/examples/smapper-light.toml --name ci --enable loop --dry-run
           touch /tmp/quest.zip && bin/loom pipeline pipelines/quest_to_splat.toml --input capture=/tmp/quest.zip --name ci --dry-run
           bin/loom pipeline pipelines/quest_to_splat.toml --input capture=/tmp/quest.zip --name ci --select trainers=3dgut --dry-run
           bin/loom pipeline pipelines/rig_check.toml --input bag=/tmp/bag --input rig=rigs/examples/smapper-light.toml --name ci --dry-run
@@ -186,6 +188,32 @@ jobs:
             --enable split --enable render --enable eval --set train.iterations=300 --set train.max_width=320
           "$LOOM" status data/out/cpu
           test -s data/out/cpu/train/splat.ply
+
+      # an artificial recording (tests/make_rig_bag.py), whose true path is known
+      - name: Train from a rig recording without a GPU
+        if: ${{ !cancelled() }}   # one run shows every problem
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            export PYTHONUTF8=1; py="$HOME/venvs/rig/Scripts/python.exe"
+          else
+            py="$HOME/venvs/rig/bin/python"
+          fi
+          rig=data/in/rig-ci
+          .github/annotate.sh "$py" tests/make_rig_bag.py $rig
+          .github/annotate.sh "$LOOM" run ingest.ros2bag --in bag=$rig/bag --out data/out/rig-frames
+          [ "$(ls data/out/rig-frames/images | wc -l)" -ge 50 ]
+          .github/annotate.sh "$LOOM" pipeline pipelines/rig_to_splat.toml --input bag=$rig/bag --input rig=$rig/rig.toml --name rig-cpu \
+            --enable loop --set train.iterations=300 --set train.max_width=160
+          "$LOOM" status data/out/rig-cpu
+          test -s data/out/rig-cpu/train/splat.ply
+          for n in rig_odometry loop; do
+            .github/annotate.sh "$py" tests/make_rig_bag.py $rig --check data/out/rig-cpu/$n/trajectory.tum
+          done
+          # the same in two parts: the dataset first, its training later
+          .github/annotate.sh "$LOOM" pipeline pipelines/rig_to_dataset.toml --input bag=$rig/bag --input rig=$rig/rig.toml --name rig-dataset
+          .github/annotate.sh "$LOOM" pipeline pipelines/colmap_to_splat.toml --input dataset=data/out/rig-dataset/upright/dataset --name rig-later \
+            --set train.iterations=50 --set train.max_width=160
+          test -s data/out/rig-later/train/splat.ply
 
       # through the .cmd file, as a user types it
       - name: bin\loom

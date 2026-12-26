@@ -14,7 +14,7 @@ order = 5
 
 [inputs]
 rig = { type = "rig_file", help = "the rig file: sensors, topics, calibration (docs/RIGS.md)" }
-bag = { type = "ros2bag", help = "one recording of the rig (rosbag2 folder)" }
+bag = { type = "ros2bag", help = "one recording of the rig (the folder with its .mcap / .db3 / ROS 1 .bag, or that file)" }
 
 [select]
 platform = "auto"

@@ -5,7 +5,7 @@ where each sits on the rig. No code. `pipelines/rig_to_splat.toml` takes the rig
 recording and makes a splat:
 
 ```bash
-./setup.sh --rig        # once: the rig environment (no ROS install needed)
+./setup.sh --rig        # once: the rig environment (Windows: setup.ps1 -Rig); no ROS install needed
 bin/loom pipeline pipelines/rig_to_splat.toml \
     --input bag=data/in/<recording> --input rig=local/rigs/<my rig>.toml
 ```
@@ -111,7 +111,7 @@ topic = "/front/image_raw/compressed" # sensor_msgs/Image, CompressedImage, or a
 model = "pinhole"                    # pinhole | fisheye | equirect (360)
 intrinsics = "camera_info"           # or { fx = ..., fy = ..., cx = ..., cy = ..., dist = [k1, k2, p1, p2, k3] }
 extrinsic = { xyz = [0.10, 0.0, -0.05], rpy_deg = [-90, 0, -90] }
-time_offset_s = 0.0                  # camera clock minus LiDAR clock, if they differ
+time_offset_s = 0.0                  # added to this sensor's times: LiDAR clock minus camera clock, if they differ
 mask = "masks/front.png"             # optional: white = keep, black = rig parts in view (relative to this file)
 ```
 
@@ -146,6 +146,7 @@ sensor's frame. `/tf_static` already stores it this way (parent = towards the ba
 |---|---|---|
 | `rig_inspect` | checks the rig file against the recording, finds transforms and intrinsics | its log: a table of sensors, rates, positions |
 | `rig_odometry` | trajectory: rko-lio (LiDAR + IMU) or KISS-ICP (LiDAR only, `--set rig_odometry.method=lidar`) | `summary.json`: path length |
+| `loop` | only with the option *Close loops*: corrects the drift of the trajectory | `plan.png`: the walls from above, before and after |
 | `rig_map` | every scan placed with the trajectory, one point per 3 cm | `map.ply` in SuperSplat |
 | `rig_views` | one frame of every camera per capture moment (a new one every 0.3 m or 10 degrees), undistorted, posed; the map coloured from them | `dataset/images` |
 | `rig_check` | the map drawn over a few frames of every camera | `check.jpg` |
@@ -157,8 +158,25 @@ Options (checkboxes in the app, `--enable` on the command line):
 |---|---|---|
 | Mask people | `--enable people` | cuts people out of the views, including whoever carries the rig; recommended when side or rear cameras see the operator |
 | Score on held-out views (on by default) | off: `--disable split --disable render --disable eval` | every 8th capture moment, in all cameras and directions, is kept out of training and compared with its render |
+| Close loops (one level floor) | `--enable loop` | straightens a trajectory that drifts on longer walks, by matching walls seen again; only for one floor without ramps or stairs |
 | LiDAR depth loss | `--enable depth` | the trainer also matches the LiDAR depth in every view |
 | Remove floaters | `--enable cleanup` | deletes Gaussians floating in front of the LiDAR surface |
+
+## Prepare now, train later or elsewhere
+
+`pipelines/rig_to_dataset.toml` (in the app: To *Dataset (train later)*) does everything up to the
+training: trajectory, LiDAR map, posed views. Its result is an ordinary COLMAP folder:
+
+```bash
+bin/loom pipeline pipelines/rig_to_dataset.toml \
+    --input bag=data/in/<recording> --input rig=local/rigs/<my rig>.toml --name my_scan
+bin/loom pipeline pipelines/colmap_to_splat.toml --input dataset=data/out/my_scan/upright/dataset
+```
+
+With `--enable people` the folder is `people/dataset`; with `--disable upright` and no people option,
+`rig_views/dataset`. To train on another computer, copy that folder there (with the files its links point to:
+`cp -rL`) and choose it under From *Photos with camera poses (COLMAP)*. That computer needs neither the
+recording nor the rig environment.
 
 ## Comparing trainers
 

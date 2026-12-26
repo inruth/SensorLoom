@@ -25,13 +25,11 @@ import math
 import os
 import numpy as np
 from loom_cv import cv2
-import rosbag2_py
-from rclpy.serialization import deserialize_message
-from sensor_msgs.msg import PointCloud2
 from scipy.spatial.transform import Rotation as Rot, Slerp
 from scipy.spatial import cKDTree
 from scipy.optimize import least_squares
 import loom
+import loom_bag
 
 E = os.environ
 P = lambda k: E[f'LOOM_P_{k.upper()}']
@@ -47,45 +45,29 @@ rot = Rot.from_quat(tr[:, 4:8])
 slerp = Slerp(tt, rot)
 
 
-def open_bag(topics=None):
-    r = rosbag2_py.SequentialReader()
-    r.open(rosbag2_py.StorageOptions(uri=BAG, storage_id=''), rosbag2_py.ConverterOptions('', ''))
-    if topics:
-        r.set_filter(rosbag2_py.StorageFilter(topics=topics))
-    return r
-
-
-meta = {t.topic_metadata.name: (t.topic_metadata.type, t.message_count) for t in open_bag().get_metadata().topics_with_message_count}
-TOPIC = P('lidar_topic') or next((n for n, (ty, _) in meta.items() if ty == 'sensor_msgs/msg/PointCloud2'), None)
+# with the rig's rig.json the trajectory is that of the rig's base; without, that of the LiDAR itself
+T_BASE_LIDAR, LAG, topic = np.eye(4), 0.0, P('lidar_topic')
+if E.get('LOOM_IN_RIG'):
+    lidars = [x for x in json.load(open(E['LOOM_IN_RIG'], encoding='utf-8'))['sensors'] if x['type'] == 'lidar']
+    lidar = next((x for x in lidars if topic in ('', x['topic'])), None)
+    if lidar is None:
+        raise SystemExit(f'lidar_topic {topic} is no LiDAR of the rig (it has: {", ".join(x["topic"] for x in lidars)})')
+    T_BASE_LIDAR, LAG, topic = np.array(lidar['T_base_sensor']), lidar['time_offset_s'], lidar['topic']
+bag = loom_bag.open_bag(BAG)
+meta = loom_bag.topics(bag)
+TOPIC = topic or next((n for n, (ty, _) in meta.items() if ty == loom_bag.LIDAR_MSG), None)
 if TOPIC not in meta:
     raise SystemExit(f'no PointCloud2 topic {TOPIC!r} in the bag (topics: {list(meta)})')
 N_SCANS = meta[TOPIC][1]
-FT = {1: 'i1', 2: 'u1', 3: '<i2', 4: '<u2', 5: '<i4', 6: '<u4', 7: '<f4', 8: '<f8'}
 
 
 def cloud(m):
-    """xyz (sensor frame) and absolute time (s) per point; per-point time field if there is one."""
-    dt = np.dtype(
-        {'names': [f.name for f in m.fields], 'formats': [FT[f.datatype] for f in m.fields], 'offsets': [f.offset for f in m.fields], 'itemsize': m.point_step}
-    )
-    a = np.frombuffer(m.data, dtype=dt)[::STEP]
-    stamp = m.header.stamp.sec + m.header.stamp.nanosec * 1e-9
-    xyz = np.column_stack([a['x'], a['y'], a['z']]).astype(np.float64)
-    tf = next((n for n in ('timestamp', 'time', 't', 'offset_time', 'time_offset') if n in a.dtype.names), None)
-    if tf is None:
-        t = np.full(len(a), stamp)
-    else:
-        t = a[tf].astype(np.float64)
-        mx = np.nanmax(t) if len(t) else 0
-        if mx > 1e15:
-            t = t * 1e-9  # absolute ns
-        elif mx > 1e8:
-            pass  # absolute s
-        else:
-            t = stamp + (t * 1e-9 if np.nanmax(t) - np.nanmin(t) > 1e3 else t)  # relative ns / s
+    """xyz (frame of the trajectory) and absolute time (s) per point, inside the range and the trajectory's time."""
+    xyz, t = loom_bag.cloud(m, STEP)
+    t = t + LAG
     rr = np.linalg.norm(xyz, axis=1)
-    k = np.isfinite(rr) & (rr > RMIN) & (rr < RMAX) & (t >= tt[0]) & (t <= tt[-1])
-    return xyz[k], t[k]
+    k = (rr > RMIN) & (rr < RMAX) & (t >= tt[0]) & (t <= tt[-1])
+    return xyz[k] @ T_BASE_LIDAR[:3, :3].T + T_BASE_LIDAR[:3, 3], t[k]
 
 
 def to_world(xyz, t):
@@ -96,12 +78,8 @@ def to_world(xyz, t):
 
 
 def scans(limit=None):
-    r = open_bag([TOPIC])
-    n = 0
-    while r.has_next() and (limit is None or n < limit):
-        _, data, _ = r.read_next()
-        n += 1
-        xyz, t = cloud(deserialize_message(data, PointCloud2))
+    for n, (_, m) in enumerate(loom_bag.messages(bag, TOPIC, limit=limit), 1):
+        xyz, t = cloud(m)
         if len(t):
             yield n, t, to_world(xyz, t)
 
@@ -361,7 +339,7 @@ def corr_at(t):
 
 
 C = corr_at(tt)
-Rz = Rot.from_euler('z', C[:, 2]).as_matrix()
+Rz = Rot.from_euler('z', C[:, 2:3]).as_matrix()
 pl = pos @ L.T
 pl2 = np.einsum('nij,nj->ni', Rz, pl) + np.column_stack([C[:, 0], C[:, 1], np.zeros(len(C))])
 R2 = L.T @ Rz @ L @ rot.as_matrix()  # leveled correction, back in the input frame

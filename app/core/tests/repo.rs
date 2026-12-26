@@ -108,6 +108,12 @@ fn input_kinds() {
     let mp4 = video();
     assert!(check("video", &mp4).is_none());
     assert!(check("ros2bag", &mp4).unwrap().starts_with("not a ros2bag"));
+    for f in ["loom_core_test.bag", "loom_core_test.mcap"] {
+        let f = std::env::temp_dir().join(f);
+        std::fs::write(&f, "").unwrap();
+        assert!(check("ros2bag", f.to_str().unwrap()).is_none());
+        let _ = std::fs::remove_file(&f);
+    }
     assert!(check("quest_capture", &mp4).unwrap().starts_with("not a Quest capture"));
     assert!(check("point_cloud", &mp4).unwrap().contains(".ply"));
     assert!(check("tum_trajectory", &mp4).is_some());

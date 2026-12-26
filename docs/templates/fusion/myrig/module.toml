@@ -8,7 +8,7 @@ requires    = []
 
 [entries.main]
 run     = "main.py"
-runtime = "ros"                       # needs rosbag2_py to read the bag; use "gs" if you read something else
+runtime = "rig"                       # reads recordings with lib/loom_bag.py, no ROS needed (setup --rig). "ros" only if your code uses ROS 2 itself
 inputs  = { bag = "ros2bag" }
 outputs = { dataset = { type = "colmap_dataset", path = "dataset" }, map = { type = "point_cloud", path = "map.ply" } }
 

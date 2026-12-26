@@ -4,7 +4,8 @@ checks the machine (bin\loom doctor). Nothing needs administrator rights.
 
   powershell -ExecutionPolicy Bypass -File setup.ps1          NVIDIA GPU if there is one, else CPU
   ... setup.ps1 -Cpu                                          CPU only, also with a GPU
-  ... setup.ps1 -Rig                                          also sensor rigs from a rig file (LiDAR, cameras, IMU)
+  ... setup.ps1 -Rig                                          also ROS 1 / ROS 2 recordings: sensor rigs (LiDAR,
+                                                              cameras, IMU) or only a camera; no ROS needed
 
   ... setup.ps1 -SelfContained                                everything inside this folder (venvs\, tools\):
                                                               Python, PyTorch, COLMAP, caches. What the
@@ -13,7 +14,7 @@ checks the machine (bin\loom doctor). Nothing needs administrator rights.
 Options: -Venvs DIR (default %USERPROFILE%\venvs), -Tools DIR (default %LOCALAPPDATA%\sensorloom\tools)
 Safe to rerun, also after a new graphics card or driver: what is there already is kept or repaired. Paths
 it chose are written to config\local.toml (created if missing; later only its own choice of the CPU is
-changed). Inria 3DGS, NVIDIA 3DGUT and ROS steps are Linux only.
+changed). Inria 3DGS and NVIDIA 3DGUT are Linux only.
 #>
 param([switch]$Cpu, [switch]$Rig, [switch]$SelfContained, [switch]$Pause, [string]$Venvs = (Join-Path $env:USERPROFILE 'venvs'), [string]$Tools = (Join-Path $env:LOCALAPPDATA 'sensorloom\tools'))
 $ErrorActionPreference = 'Stop'

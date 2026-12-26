@@ -5,7 +5,14 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
 
 ## Unreleased
 
-- **Setup asks instead of expecting options**: `./setup.sh` shows what it found, asks what you need (sensor rigs, 3DGUT, ROS 2,
+- No step needs a ROS installation any more, on Linux or Windows: 2D loop closure and "ROS 2 bag to splat" read recordings themselves. They now use the environment for sensor rigs (`--rig`, on Windows `-Rig`).
+- Sensor rigs: new option "Close loops" for longer walks on one level floor, where the trajectory drifts.
+- New "Sensor rig to dataset": stops before the training. Train the folder it makes later, with other settings or on another computer.
+- A `time_offset_s` on the LiDAR in a rig file now also moves the trajectory; before, map and pictures did not fit it. The guide had the sign of the offset the wrong way round.
+- A recording that was cut off gives a clear message with how to repair it.
+- ROS 1 recordings (`.bag`) are accepted, as the guide said, and a single recording file as well as its folder.
+- Loop closure no longer drops scans of LiDARs that count their time from the start of each scan, and frames taken from a video topic have the right time (they could be up to half a second late).
+- **Setup asks instead of expecting options**: `./setup.sh` shows what it found, asks what you need (sensor rigs, 3DGUT,
   the app icon) and installs it. The options still work, for scripts; `--yes` asks nothing.
 - **Nothing to install by hand on Linux**: setup downloads COLMAP (with CUDA), ffmpeg, uv and NVIDIA's CUDA 13 compiler
   when they are missing, ready-made and without administrator rights. Only the NVIDIA driver has to be there.

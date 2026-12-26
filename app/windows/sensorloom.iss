@@ -43,7 +43,7 @@ WelcomeLabel2=This installs [name/ver] for your user.%n%nAt the end it downloads
 ConfirmUninstall=Remove %1 with the Python environments and tools it downloaded?%n%nYour recordings and results are kept unless you choose otherwise in the next step.
 
 [Tasks]
-Name: rig; Description: "Sensor rigs: read LiDAR, camera and IMU recordings (ROS bags)"; Flags: unchecked
+Name: rig; Description: "Sensor rigs: LiDAR, camera and IMU recordings (ROS bags; ROS itself is not needed)"; Flags: unchecked
 Name: desktopicon; Description: "Desktop shortcut"; Flags: unchecked
 
 [Files]

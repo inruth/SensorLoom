@@ -1,11 +1,13 @@
 # slam.loop2d: 2D loop closure
 
 Corrects heading / position drift of a LiDAR trajectory on **one level floor**. Generic: any
-ros2bag with a `PointCloud2` topic plus a TUM trajectory of that LiDAR; no rig numbers.
+ros2bag with a `PointCloud2` topic plus a TUM trajectory of that LiDAR, or of the rig it sits on; no
+rig numbers. Runs in the `rig` runtime (`./setup.sh --rig`, Windows `setup.ps1 -Rig`), without ROS.
+In `pipelines/rig_to_splat.toml` it is the option *Close loops* (`--enable loop`).
 
 | | |
 |---|---|
-| in | `bag` (ros2bag), `trajectory` (TUM, LiDAR frame) |
+| in | `bag` (ros2bag), `trajectory` (TUM), optional `rig` (json: `rig.json` of `fusion.rig`). Without `rig` the trajectory must be the LiDAR's own; with it, it is that of the rig's base, and the LiDAR's topic, place and time offset come from the file |
 | out | `trajectory.tum` (same frame and timestamps; x, y, heading corrected; height, roll, pitch kept), `plan.png`, `plan_before.png`, `plan_after.png`, `report.json` |
 | metrics | `wall_cells_ratio` (after / before, < 1 = duplicate walls merged), `loop_edges`, `heading_correction_deg_max` |
 

@@ -713,7 +713,9 @@ impl RigsView {
 
         // ---- 1. recording
         ui.label(RichText::new("1. A recording of the rig").strong());
-        ui.label(RichText::new("Any recording (rosbag2 folder) with the sensors running; the next step reads its topics.").weak());
+        ui.label(
+            RichText::new("Any recording (the folder with its .mcap, .db3 or .bag file) with the sensors running; the next step reads its topics.").weak(),
+        );
         if let Some(r) = self.picking.as_ref().and_then(|p| p.poll()) {
             self.picking = None;
             if let Some(p) = r {

@@ -169,7 +169,9 @@ and `[env_windows]` / `[check_windows]` stand in for `[env]` / `[check]` where t
 must be Python (`.sh` scripts, `source` and `activate` are Linux only). To link instead of copy, use
 `loom.link(src, dst)`: `os.symlink` needs special rights there.
 
-Runtimes that do not depend on CUDA (`ros`, `system`) are in `config/runtimes.toml`.
+Runtimes that do not depend on CUDA are in `config/runtimes.toml`: `rig` reads ROS recordings (no ROS needed,
+Linux and Windows), `system` is the computer's own Python, and `ros` (Linux, ROS 2 in `/opt/ros`, `./setup.sh --ros`) is
+only for modules of your own that import `rosbag2_py` or run ROS nodes.
 Machine-specific paths go in `config/local.toml` (git-ignored; copy `config/local.example.toml`),
 which overrides both.
 
@@ -181,7 +183,7 @@ Sensorloom Studio's **Setup** tab check it on this machine:
 ```toml
 [check]
 tools   = ["colmap"]                                   # on PATH (after the platform's [env])
-imports = { gs = ["pycolmap", "PIL"], ros = ["rclpy"] }  # importable in that runtime
+imports = { gs = ["pycolmap", "PIL"], rig = ["rosbags"] }  # importable in that runtime
 hint    = "COLMAP 3.12 or newer on PATH; pycolmap comes with ./setup.sh."   # shown when missing
 ```
 
@@ -234,6 +236,25 @@ tries the patterns on every line that is not an `@loom` line. `stage` is optiona
 
 Tools that draw nothing when stdout is not a terminal need a shim
 (`trainers/3dgut/progress_shim.py` hooks 3DGRUT's rich progress bar).
+
+## Reading recordings
+
+`lib/loom_bag.py` reads ROS 2 bags (mcap, sqlite3) and ROS 1 bags with the Python package `rosbags`. It needs no ROS
+and works on Windows; use it in entries with `runtime = "rig"`:
+
+| Call | Gives |
+|---|---|
+| `open_bag(path)` | the reader; `close()` it at the end. Takes a folder, also without `metadata.yaml`, or one file |
+| `topics(reader)` | `{topic: (message type, count)}` |
+| `messages(reader, topic, limit=None, clock='header')` | `(time in s, message)` in recording order; `clock='bag'`: when it was recorded, not the message's own time |
+| `camera_frames(reader, topic, msgtype, want=None, clock='header')` | `(time in s, BGR picture)` of an image or video topic; `want(t)` false: `None` instead of the picture, which is faster |
+| `first_image(reader, topic, msgtype)` | the first picture, or `None` |
+| `cloud(msg, step=1)` | points (N x 3, m, the sensor's frame) and the time of each point (s) of a `PointCloud2`; `step`: every n-th point |
+
+A recording it cannot read (an unknown image or video format) raises `BagError`, worded for the user.
+
+**2D loop closure.** `slam.loop2d` takes `bag`, `trajectory` and an optional `rig` (type `json`: the `rig.json` of
+`fusion.rig`). Wire `rig` when the trajectory is that of the rig's base; without it, it must be the LiDAR's own.
 
 ## Memory: fit, budgets, retry
 
@@ -355,7 +376,7 @@ they are expected to lose their partial output.
 |---|---|
 | `video` | one video file |
 | `quest_capture` | Meta Quest 3 / 3S capture (OpenQuestCapture, Quest Reality Capture): its `.zip` or the folder with `hmd_poses.csv` |
-| `ros2bag` | rosbag2 folder (`metadata.yaml` + `.mcap`/`.db3`) |
+| `ros2bag` | a ROS recording: `.mcap`, `.db3` or ROS 1 `.bag`, the file or its folder |
 | `image_set` | folder: `images/**` (+ optional `masks/<image relpath>.png`, 255 = keep) + `frames.csv` (name, timestamp) |
 | `colmap_dataset` | folder: `images/**`, `sparse/0/{cameras,images,points3D}.{bin,txt}`, optional `masks/<image relpath>.png` (COLMAP mask convention, 255 = keep), optional `sparse/0/points3D.ply` |
 | `point_cloud` | `.ply` with x y z (+ red green blue) |
@@ -369,7 +390,7 @@ they are expected to lose their partial output.
 | `rig_file` | a rig description, `.toml` with `[[sensor]]` entries (docs/RIGS.md) |
 
 Before anything runs, the runner (and Sensorloom Studio) checks each pipeline input against
-its type: a `ros2bag` must be a folder with `metadata.yaml` or `.mcap`/`.db3`, a `video` a video file,
+its type: a `ros2bag` must be a `.mcap`, `.db3` or `.bag` file or a folder with one, a `video` a video file,
 `point_cloud`/`splat_ply` a `.ply`, a `tum_trajectory` text whose first data line has 8 numbers, etc.
 A mismatch is a configuration error (exit 2). Types without a rule only have to exist.
 

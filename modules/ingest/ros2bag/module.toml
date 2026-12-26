@@ -2,23 +2,22 @@
 id          = "ingest.ros2bag"
 name        = "ROS 2 bag"
 category    = "ingest"
-os          = "linux"           # reads bags with a ROS 2 install; fusion.rig reads them without one
 select      = "one"
 description = "Any rosbag2 (mcap / sqlite3): inventory of sensors, frames from one camera topic, IMU to CSV. No rig-specific logic."
 
 [check]                  # what `loom doctor` and Sensorloom Studio's Setup screen verify
-imports = { ros = ["rosbag2_py", "rclpy", "rosidl_runtime_py", "av", "yaml", "numpy"] }
-hint    = "ROS 2 (sourced by the ros runtime, config/runtimes.toml) and a venv with av, opencv, scipy, pyyaml: ./setup.sh --ros."
+imports = { rig = ["rosbags", "av", "cv2", "numpy"] }
+hint    = "Rig runtime (no ROS install needed): tick Sensor rigs in the Setup tab, or run setup with --rig (Windows: -Rig)."
 
 [entries.main]
 run     = "extract.py"
-runtime = "ros"
+runtime = "rig"
 inputs  = { bag = "ros2bag" }
 outputs = { images   = { type = "image_set", path = "." }, manifest = { type = "json", path = "bag_manifest.json" } }
 
 [entries.inspect]                  # inventory only: what sensors does this bag have?
 run     = "inspect_bag.py"
-runtime = "ros"
+runtime = "rig"
 inputs  = { bag = "ros2bag" }
 outputs = { manifest = { type = "json", path = "bag_manifest.json" } }
 

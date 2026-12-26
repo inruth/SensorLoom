@@ -17,7 +17,10 @@ cp docs/templates/pipelines/myrig.toml local/pipelines/myrig.toml
 1. Rename `myrig` (folder, `id` in `module.toml`, `fusion = ...` in the pipeline) if you like.
 2. Fill in `frames()` and `map_points()` in `main.py`: images with world -> camera poses, and a
    point cloud if you have one. Anything rig-specific (topics, extrinsics, masks, IMU fixes)
-   becomes a param or a file in the module folder.
+   becomes a param or a file in the module folder. The template runs in the `rig` runtime
+   (`./setup.sh --rig`, Windows `setup.ps1 -Rig`) and shows how to read the recording with
+   `lib/loom_bag.py`, without ROS. Set `runtime = "ros"` only if your code imports `rosbag2_py` or
+   runs ROS nodes: that needs Linux, ROS 2 in `/opt/ros` and `./setup.sh --ros`.
 3. Check the wiring without running anything:
 
    ```bash
