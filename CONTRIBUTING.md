@@ -13,7 +13,7 @@ and fixes are all welcome.
 ## Set up
 
 ```bash
-./setup.sh                         # Python environments (add --3dgut / --ros for those parts)
+./setup.sh                         # asks what you need, installs it
 cd app && cargo build              # Sensorloom Studio and loom-cli (Rust stable)
 scripts/get-sample.sh              # small dataset for trying changes
 ```

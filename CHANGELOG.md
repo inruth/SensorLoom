@@ -5,6 +5,16 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
 
 ## Unreleased
 
+- **Setup asks instead of expecting options**: `./setup.sh` shows what it found, asks what you need (sensor rigs, 3DGUT, ROS 2,
+  the app icon) and installs it. The options still work, for scripts; `--yes` asks nothing.
+- **Nothing to install by hand on Linux**: setup downloads COLMAP (with CUDA), ffmpeg, uv and NVIDIA's CUDA 13 compiler
+  when they are missing, ready-made and without administrator rights. Only the NVIDIA driver has to be there.
+- **Install in the app's Setup tab**: gets what is missing and adds parts such as sensor rigs or 3DGUT, without a terminal.
+- **One-click update for git checkouts** (Linux): the Update button gets the new commits, sets up what they need and builds
+  the app again. Before, it only said to use `git pull`.
+- The app looks for updates at every start. Before, an update it had found was not shown again for six hours.
+- Fixed videos and gsplat failing on a Linux without desktop libraries ("libgthread-2.0.so.0: cannot open shared object file").
+- Fixed a CUDA 13 toolkit in another folder than `/usr/local/cuda-13.1` not being on the PATH of a run.
 - **RTX 50 series**: Inria 3DGS and gsplat are checked to compile for these cards (CUDA 13), and `--profile auto`
   picks settings by their memory, up to the 32 GB of an RTX 5090. `./setup.sh` says when the NVIDIA driver is too old for CUDA 13.
 - **Older NVIDIA cards** (GTX 10 series and before), which CUDA 13 no longer supports: setup and new runs use the

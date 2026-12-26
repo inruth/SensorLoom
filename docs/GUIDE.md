@@ -7,7 +7,7 @@ first run see the README's quick start; for writing modules see `MODULES.md`.
 
 ```
 sensorloom/
-├── setup.sh                   builds the runner, creates the Python environments, runs bin/loom doctor
+├── setup.sh                   asks what you need; gets missing tools (scripts/tools.sh), Python environments, the runner
 ├── bin/loom                    the runner (list / show / run / pipeline / status / doctor): runs loom-cli
 ├── app/                       Sensorloom Studio (Rust desktop app), loom-cli and loom-core (the runner)
 ├── config/

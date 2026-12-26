@@ -30,7 +30,7 @@ smaller pictures and lighter splats. No Rust and no 3DGS background needed.
 
 | | Trainers | Also needs |
 |---|---|---|
-| Linux, NVIDIA GPU | Inria 3DGS, 3DGUT, gsplat | driver, CUDA 13 toolkit |
+| Linux, NVIDIA GPU | Inria 3DGS, 3DGUT, gsplat | driver (580 or newer) |
 | Windows, NVIDIA GPU | gsplat | driver |
 | Linux or Windows, CPU only | gsplat | nothing |
 
@@ -40,9 +40,9 @@ smaller pictures and lighter splats. No Rust and no 3DGS background needed.
    curl -fsSL https://raw.githubusercontent.com/inruth/SensorLoom/main/scripts/install.sh | bash
    ```
 
-   It downloads the newest release, checks it, sets up the Python environments, and adds
-   **Sensorloom Studio** to the app menu (and `loom`, `loom-studio` to `~/.local/bin`). Add
-   setup options after `-s --`, e.g. `| bash -s -- -- --rig` for sensor rigs.
+   It asks a few questions (sensor rigs? 3DGUT?), then downloads everything that is missing, COLMAP and
+   NVIDIA's CUDA compiler included, and adds **Sensorloom Studio** to the app menu. Nothing to compile
+   or install before it, no administrator rights.
 
    On **Windows**, run the setup `.exe` from [Download](#download). It needs no administrator rights,
    keeps everything it downloads in its own folder, and asks before deleting your recordings and results
@@ -71,7 +71,7 @@ A **headset capture** works too: choose its `.zip` under the headset option in F
 recordings it reads. The headset's own poses and depth are used, so COLMAP is not needed. Turn your
 head slowly while recording.
 
-The **Setup** tab says what is missing on this machine and how to fix it. The GPU profile is
+The **Setup** tab says what is missing on this machine; **Install** there gets it, and adds parts you left out. The GPU profile is
 picked from your card's memory; the trainer, camera preset and the options under *Advanced*
 can stay as they are for a first run.
 
@@ -80,28 +80,27 @@ top bar; one click installs it, keeping your `data/`, `local/` and settings, and
 before stays in `~/sensorloom.previous`. *Setup* > *Install updates automatically* does it
 without asking (never while a run is going). From a terminal:
 `bash ~/sensorloom/scripts/install.sh` updates, `--rollback` goes back (Windows:
-`scripts\install.ps1 -Update`, `-Rollback`).
+`scripts\install.ps1 -Update`, `-Rollback`). In a git checkout on Linux the same button gets the new commits of
+your branch, sets up what they need and builds the app again; files you changed stay as they are.
 
 ## Setup
 
-**Linux** needs [uv](https://docs.astral.sh/uv/) and, to use an NVIDIA GPU, its driver and the CUDA 13 toolkit
-(`/usr/local/cuda-13.*`). Also `ffmpeg` (videos) and COLMAP 3.12 or newer (camera poses)
-on PATH, e.g. `sudo apt install ffmpeg colmap` if your distro's COLMAP is new enough.
+**Linux**, in a git checkout or an unpacked release:
 
 ```bash
-./setup.sh            # torch + the Inria rasterizers + gsplat in ~/venvs/3dgs (Inria 3DGS, gsplat)
-./setup.sh --cpu      # without an NVIDIA GPU (also chosen when none is found)
-./setup.sh --3dgut    # also NVIDIA 3DGUT in ~/src/3dgrut (slow: builds kaolin)
-./setup.sh --ros      # also ~/venvs/ros for ROS 2 bags (ROS 2 must be installed)
-bin/loom doctor        # what each step needs and whether this machine has it
+./setup.sh
 ```
 
-`setup.sh` also builds the runner that `bin/loom` calls (`loom-cli`, Rust); if Rust is not
-installed it installs it for your user with rustup (a C compiler is needed: `build-essential`).
-The release bundle ships the runner prebuilt, so there it skips this. At the end
-it asks whether to add Sensorloom Studio to the app menu and the Desktop (`--desktop` / `--no-desktop` answers beforehand). `setup.sh` is safe to rerun. Other locations: `--venvs DIR`, `--3dgrut-dir DIR`, `--cuda DIR`;
-it writes them to `config/local.toml` (git-ignored; see `config/local.example.toml`). The app's
-**Setup** tab shows the same check as `bin/loom doctor`, with the fix for anything missing.
+It asks what you need and installs the rest by itself: Python and its packages, and, where the computer has none
+that fit, COLMAP, ffmpeg and NVIDIA's CUDA 13 compiler (ready-made, into `tools/`). Only the NVIDIA driver has to be there. Run it
+again at any time to add a part or to repair something; what is there already is kept. In a git checkout it also
+builds the runner (`loom-cli`), for which it installs Rust for your user; that needs a C compiler
+(`build-essential`), which it offers to install.
+
+For scripts, options answer the questions: `--yes`, `--rig`, `--3dgut`, `--ros`, `--cpu`, `--desktop`, and `--venvs DIR`,
+`--3dgrut-dir DIR`, `--cuda DIR` for other folders (`./setup.sh --help`). Your own COLMAP is used if it is 3.12 or newer
+and, with a GPU, built with CUDA. `bin/loom doctor` lists what each step needs and whether this machine has it, like the
+app's **Setup** tab.
 
 **Windows**: `setup.ps1` does the same, and downloads COLMAP and ffmpeg if they are not on PATH.
 `-Cpu` ignores the GPU, `-Rig` adds sensor rigs. A release brings gsplat compiled; from a git
@@ -122,7 +121,7 @@ topics, and where each sits on the rig, or let the recording's `/tf_static` and 
 say. No code. Then:
 
 ```bash
-./setup.sh --rig       # once; reads ROS 1 / ROS 2 bags without a ROS install
+./setup.sh --rig       # once (or answer yes to sensor rigs); reads ROS 1 / ROS 2 bags without a ROS install
 bin/loom pipeline pipelines/rig_to_splat.toml --input bag=<recording> --input rig=<rig file>
 ```
 

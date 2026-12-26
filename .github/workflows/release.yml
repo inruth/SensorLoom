@@ -151,7 +151,7 @@ jobs:
 
           \`\`\`bash
           tar xzf $f && cd ${f%.tar.gz}
-          ./setup.sh          # Python environments (uv; NVIDIA GPU with the CUDA 13 toolkit, or --cpu)
+          ./setup.sh          # asks what you need and installs it (with an NVIDIA GPU: driver 580 or newer)
           bin/loom-studio      # the app; its Setup tab shows anything still missing
           \`\`\`
 

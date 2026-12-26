@@ -179,9 +179,26 @@ impl Context {
         let mut env: IndexMap<String, String> = crate::sys::env();
         let local_env: IndexMap<String, String> =
             local.get("env").and_then(Value::as_table).map(|t| t.iter().map(|(k, v)| (k.clone(), value_str(v))).collect()).unwrap_or_default();
+        // what setup.sh downloaded (scripts/tools.sh): COLMAP and ffmpeg, and the CUDA compiler
+        let tools = root.join("tools");
+        if tools.join("bin").is_dir() {
+            let path = env.get("PATH").cloned().unwrap_or_default();
+            if let Ok(p) = std::env::join_paths(std::iter::once(tools.join("bin")).chain(std::env::split_paths(&path))) {
+                env.insert("PATH".into(), p.to_string_lossy().into_owned());
+            }
+        }
+        // known before the platform's PATH is made from it
+        let cuda = tools.join("cuda");
+        let cuda_home = match local_env.get("CUDA_HOME") {
+            Some(v) => Some(expand(v, &env)),
+            None => cuda.join("sensorloom.txt").is_file().then(|| cuda.to_string_lossy().into_owned()),
+        };
         for table in [&platform.env, &profile.env, &local_env] {
             for (k, v) in table {
-                let x = expand(v, &env);
+                let x = match &cuda_home {
+                    Some(c) if k == "CUDA_HOME" => c.clone(),
+                    _ => expand(v, &env),
+                };
                 env.insert(k.clone(), x);
             }
         }

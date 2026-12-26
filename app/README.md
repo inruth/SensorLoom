@@ -17,7 +17,7 @@ repository's GitHub Releases. It is the whole repo at that version plus `bin/loo
 
 ```bash
 tar xzf sensorloom-0.10.0-linux-x86_64.tar.gz && cd sensorloom-0.10.0-linux-x86_64
-./setup.sh             # Python environments
+./setup.sh             # asks what you need, installs it
 bin/loom-studio         # finds the modules next to it; no LOOM_ROOT needed
 ```
 

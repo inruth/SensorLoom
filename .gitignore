@@ -20,3 +20,6 @@ bin/*.exe
 bin/*.dll
 bin/*.so
 wheels/
+# downloaded by setup.sh
+tools/
+venvs/

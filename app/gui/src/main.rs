@@ -20,6 +20,7 @@ mod rigs_view;
 mod runs_view;
 mod setup_view;
 mod style;
+mod task;
 mod update;
 mod viewer;
 
@@ -351,7 +352,7 @@ impl eframe::App for Studio {
             if let Some(r) = &d.report {
                 self.setup_shown = true;
                 let fresh = loom_core::runs::list(&sh.root).is_empty();
-                if fresh && !r.all_ok() && self.tab == Tab::NewRun && std::env::var("LOOM_STUDIO_TAB").is_err() {
+                if fresh && setup_view::incomplete(r) && self.tab == Tab::NewRun && std::env::var("LOOM_STUDIO_TAB").is_err() {
                     self.tab = Tab::Setup;
                 }
             }
@@ -405,6 +406,7 @@ impl eframe::App for Studio {
         let busy = (self.tab == Tab::Runs && self.runs.live())
             || self.new_run.has_children()
             || checking
+            || setup_view::installing()
             || self.rigs.busy()
             || self.updater.as_ref().is_some_and(|u| u.busy());
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(if busy { 500 } else { 2000 }));

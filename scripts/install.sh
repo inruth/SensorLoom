@@ -18,6 +18,7 @@
 #     --check         print "<installed> <newest>" and exit (0 = update available, 1 = up to date)
 #     --rollback      swap back to <dir>.previous
 #     --no-setup      skip setup.sh (Python environments); --no-launchers: no app menu entry or ~/.local/bin links
+#   A git checkout is updated too (--update --dir DIR): git pull, setup.sh, and the app is built again.
 #     -- ...          options for setup.sh on a first install, e.g. -- --rig --3dgut
 set -euo pipefail
 
@@ -33,7 +34,7 @@ while [ $# -gt 0 ]; do
     --no-setup) do_setup=0 ;;
     --no-launchers) launchers=0 ;;
     --) shift; setup_opts=("$@"); break ;;
-    -h|--help) sed -n '2,23p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -48,7 +49,7 @@ if [ "$rollback" = 1 ]; then
   [ -d "$dir.previous" ] || fail "no previous version at $dir.previous"
   cur="$(installed)"
   mv "$dir" "$dir.rollback-tmp" && mv "$dir.previous" "$dir"
-  for p in data local config/local.toml config/setup-options; do
+  for p in data local tools venvs config/local.toml config/setup-options; do
     [ -e "$dir.rollback-tmp/$p" ] || continue
     rm -rf "${dir:?}/$p"; mkdir -p "$(dirname "$dir/$p")"; mv "$dir.rollback-tmp/$p" "$dir/$p"
   done
@@ -60,8 +61,29 @@ fi
 # ---- what is there and what is new
 [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] || fail "Sensorloom releases are for Linux x86_64 (this is $(uname -sm))"
 for t in curl tar sha256sum; do command -v $t >/dev/null || fail "$t not found (sudo apt install $t)"; done
+
+# ---- a git checkout: the newest commit of its branch, then setup.sh and the app again
 if [ -e "$dir/.git" ]; then
-  fail "$dir is a git checkout: update it with git pull (then bin/loom rebuilds the runner)"
+  export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -oBatchMode=yes}" PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+  [ -z "$want" ] || fail "$dir is a git checkout: --version is for installed releases"
+  git -C "$dir" rev-parse -q --verify '@{u}' >/dev/null || fail "the branch in $dir follows none on GitHub: there is nothing to update from"
+  git -C "$dir" fetch -q || fail "could not reach GitHub"
+  n="$(git -C "$dir" rev-list --count 'HEAD..@{u}')"
+  if [ "$check" = 1 ]; then
+    echo "$(git -C "$dir" rev-parse --short HEAD) $(git -C "$dir" rev-parse --short '@{u}')"
+    [ "$n" -gt 0 ] && exit 0 || exit 1
+  fi
+  if [ "$n" -gt 0 ]; then
+    say "Updating $dir: $n new change(s)"
+    git -C "$dir" merge --ff-only '@{u}' || fail "files you changed are in the way (see above); nothing was updated. Commit them or put them aside (git stash), then update again"
+  fi
+  # also when there is nothing new: the last update may have stopped here
+  say "Setting up what is new"
+  (cd "$dir" && ./setup.sh --yes --no-desktop) || fail "the new version is there, but setup.sh did not finish (see above). Try again, or run ./setup.sh in $dir"
+  say "Building the app"
+  cargo build --release --locked --manifest-path "$dir/app/Cargo.toml" || fail "the app did not build (see above)"
+  say "Sensorloom is up to date in $dir"
+  exit 0
 fi
 api="https://api.github.com/repos/$REPO/releases/${want:+tags/$want}"; [ -n "$want" ] || api="${api}latest"
 json="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$api")" || fail "could not reach GitHub ($api)"
@@ -96,7 +118,7 @@ new="$dir.new"; rm -rf "$new"; mv "$src" "$new"
 if [ -n "$have" ]; then
   say "Updating $have -> $newest in $dir"
   # your own files move into the new version (same disk: instant, nothing is copied)
-  for p in data local config/local.toml config/setup-options; do
+  for p in data local tools venvs config/local.toml config/setup-options; do
     [ -e "$dir/$p" ] || continue
     rm -rf "${new:?}/$p"; mkdir -p "$(dirname "$new/$p")"; mv "$dir/$p" "$new/$p"
   done
@@ -112,13 +134,10 @@ if [ -n "$have" ] && [ -f "$dir/config/setup-options" ]; then
   read -r -a setup_opts < "$dir/config/setup-options" || true
 fi
 if [ "$do_setup" = 1 ]; then
-  if ! command -v uv >/dev/null && [ ! -x "$HOME/.local/bin/uv" ]; then
-    say "Installing uv (the Python package manager setup.sh uses) for this user"
-    curl -LsSf https://astral.sh/uv/install.sh | sh
-  fi
-  export PATH="$HOME/.local/bin:$PATH"
-  say "Setting up the Python environments: ./setup.sh ${setup_opts[*]:-}"
-  (cd "$dir" && LOOM_INSTALLER=1 ./setup.sh "${setup_opts[@]}") || echo "setup.sh did not finish: run it again in $dir (the app's Setup tab says what is missing)"
+  [ -z "$have" ] || setup_opts=(--yes "${setup_opts[@]}")
+  say "Setting up: ./setup.sh ${setup_opts[*]:-}"
+  # a first install asks what is needed (setup.sh reads the answers from the terminal, also after curl | bash)
+  (cd "$dir" && LOOM_INSTALLER=1 ./setup.sh "${setup_opts[@]}") || echo "setup.sh did not finish: run it again in $dir (or press Install in the app's Setup tab)"
 fi
 
 # ---- launchers (first install)

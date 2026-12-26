@@ -122,6 +122,9 @@ python   = "${THREEDGRUT_DIR}/.venv/bin/python"
 activate = "${THREEDGRUT_DIR}/.venv/bin/activate"   # sourced before the entry (3DGUT JIT needs it)
 ```
 
+`tools/bin` (COLMAP and ffmpeg, if `setup.sh` downloaded them) comes first on PATH, and `tools/cuda`, if it is there, is the
+`CUDA_HOME` instead of the platform's; `[env] CUDA_HOME` in `config/local.toml` wins over both.
+
 A platform's `device` says what it runs on. `--platform auto` (the default) takes the `cuda`
 platform when `nvidia-smi` finds a GPU that CUDA 13 supports (compute capability 7.5: GTX 16 / RTX 20 series, or
 newer) and the `cpu` one otherwise; `[defaults] platform = "cpu"` in

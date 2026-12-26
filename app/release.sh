@@ -66,7 +66,7 @@ Sensorloom Studio $version ($name)
 Sensorloom at $vtag with prebuilt binaries: bin/loom-studio (desktop app) and
 bin/loom-cli (the runner, which bin/loom runs). No Rust needed.
 
-  ./setup.sh                      Python environments (needs uv; an NVIDIA GPU with CUDA 13, or --cpu)
+  ./setup.sh                      asks what you need and installs it (NVIDIA GPU: driver 580 or newer)
   bin/loom doctor                  what is still missing
   bin/loom-studio                  start the app
   app/desktop/install.sh          add it to the app menu and the Desktop

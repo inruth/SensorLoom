@@ -1,18 +1,19 @@
 //! Updates: is there a newer release on GitHub, and installing it (scripts/install.sh, on Windows
 //! scripts/install.ps1).
 //!
-//! Only for an installed release (a folder with VERSION and no .git); a git checkout is updated
-//! with `git pull`. The check runs in the background at startup, at most every few hours. The
-//! update itself never starts while a pipeline run is running, and needs a restart of the app.
+//! For an installed release (a folder with VERSION and no .git) that is the newest release; for a git
+//! checkout (Linux) the new commits of its branch, after which setup runs and the app is built again.
+//! The check runs in the background at startup. The update itself never starts while a pipeline run is running, and needs a restart of the app.
 //! Settings live in sensorloom/update.json in the user's settings folder.
+use crate::task::{self, Task};
 use eframe::egui::{self, RichText};
 use serde_json::{json, Value as J};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::Command;
 use std::sync::mpsc::{channel, Receiver};
 
 pub const REPO: &str = "inruth/SensorLoom";
-const CHECK_EVERY_S: u64 = 6 * 3600;
+const CHECK_EVERY_S: u64 = 600; // what was found is not kept, so nearly every start looks
 
 /// This app's version (LOOM_STUDIO_VERSION overrides it, to try the updater).
 pub fn current() -> String {
@@ -39,6 +40,7 @@ fn now() -> u64 {
 
 #[derive(Clone)]
 pub struct Release {
+    /// "0.12.0"; of a git checkout "3 new changes"
     pub version: String,
     pub url: String,
     pub notes: String,
@@ -47,7 +49,7 @@ pub struct Release {
 pub enum State {
     Idle,
     Checking(Receiver<Result<Option<Release>, String>>),
-    Installing(Child, PathBuf),
+    Installing(Task),
     /// installed: restart to use it
     Done(String),
     Failed(String),
@@ -55,8 +57,9 @@ pub enum State {
 
 pub struct Updater {
     pub root: PathBuf,
-    /// an installed release (VERSION, no .git): updates are possible here
+    /// an installed release (VERSION, no .git) or a git checkout: updates are possible here
     pub installable: bool,
+    pub git: bool,
     pub auto: bool,
     pub available: Option<Release>,
     pub state: State,
@@ -67,9 +70,11 @@ pub struct Updater {
 impl Updater {
     pub fn new(root: &Path) -> Updater {
         let s: J = std::fs::read_to_string(settings_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let git = root.join(".git").exists();
         Updater {
             root: root.to_path_buf(),
-            installable: root.join("VERSION").is_file() && !root.join(".git").exists() && root.join("scripts/install.sh").is_file(),
+            installable: root.join("scripts/install.sh").is_file() && if git { cfg!(target_os = "linux") } else { root.join("VERSION").is_file() },
+            git,
             auto: s.get("auto").and_then(J::as_bool).unwrap_or(false),
             available: None,
             state: State::Idle,
@@ -102,8 +107,12 @@ impl Updater {
         }
         let (tx, rx) = channel();
         let ctx = ctx.clone();
+        let checkout = (self.git && self.installable).then(|| self.root.clone());
         std::thread::spawn(move || {
-            let _ = tx.send(latest());
+            let _ = tx.send(match checkout {
+                Some(root) => new_commits(&root),
+                None => latest().map(|r| r.filter(|r| newer(&r.version, &current()))),
+            });
             ctx.request_repaint();
         });
         self.state = State::Checking(rx);
@@ -115,15 +124,11 @@ impl Updater {
             self.last_error = Some("a pipeline run is running: update after it has finished".into());
             return;
         }
+        if crate::setup_view::installing() {
+            self.last_error = Some("Setup is installing something: update after it has finished".into());
+            return;
+        }
         let log = settings_path().with_file_name("update.log");
-        let out = match std::fs::File::create(&log) {
-            Ok(f) => f,
-            Err(e) => {
-                self.state = State::Failed(e.to_string());
-                return;
-            }
-        };
-        let err = out.try_clone().ok();
         let mut c = if cfg!(windows) {
             let mut c = loom_core::sys::quiet("powershell");
             c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(self.root.join("scripts/install.ps1")).arg("-Update").arg("-Dir");
@@ -133,14 +138,12 @@ impl Updater {
             c.arg(self.root.join("scripts/install.sh")).arg("--update").arg("--dir");
             c
         };
-        c.arg(&self.root).stdin(Stdio::null()).stdout(out);
-        if let Some(e) = err {
-            c.stderr(e);
-        }
-        match c.spawn() {
-            Ok(child) => self.state = State::Installing(child, log),
-            Err(e) => self.state = State::Failed(format!("could not start the update: {e}")),
-        }
+        c.arg(&self.root);
+        self.last_error = None;
+        self.state = match Task::start(c, &log) {
+            Ok(t) => State::Installing(t),
+            Err(e) => State::Failed(format!("could not start the update: {e}")),
+        };
     }
 
     /// Advance checks and installs; call every frame.
@@ -152,14 +155,14 @@ impl Updater {
                     self.last_check = now();
                     self.save();
                     match r {
-                        Ok(Some(rel)) if newer(&rel.version, &current()) => {
+                        Ok(Some(rel)) => {
                             self.available = Some(rel);
                             self.last_error = None;
-                            if self.auto && self.installable && !running_runs(&self.root) {
+                            if self.auto && self.installable && !self.git && !running_runs(&self.root) {
                                 self.install();
                             }
                         }
-                        Ok(_) => {
+                        Ok(None) => {
                             self.available = None;
                             self.last_error = None;
                         }
@@ -167,15 +170,17 @@ impl Updater {
                     }
                 }
             }
-            State::Installing(child, log) => {
-                if let Ok(Some(st)) = child.try_wait() {
-                    let tail = std::fs::read_to_string(&*log).unwrap_or_default();
-                    let tail: Vec<&str> = tail.lines().rev().filter(|l| !l.trim().is_empty()).take(4).collect();
-                    let tail = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
-                    self.state = if st.success() {
-                        State::Done(self.available.as_ref().map(|r| r.version.clone()).unwrap_or_default())
+            State::Installing(task) => {
+                if let Some(ok) = task.poll() {
+                    let tail = task::tail(&task.log, 5).join("\n");
+                    // the new version is in place, but a part of it is not
+                    if ok && tail.contains("setup.sh did not finish") {
+                        self.last_error = Some(format!("updated, but setup did not finish (log: {}): press Install below", task.log.display()));
+                    }
+                    self.state = if ok {
+                        State::Done(self.available.take().map(|r| r.version).unwrap_or_default())
                     } else {
-                        State::Failed(format!("the update stopped (log: {}):\n{tail}", log.display()))
+                        State::Failed(format!("the update stopped (log: {}):\n{tail}", task.log.display()))
                     };
                 }
             }
@@ -199,29 +204,33 @@ impl Updater {
     /// The top bar: an Update button when there is one, progress while installing.
     pub fn top_bar(&mut self, ui: &mut egui::Ui) {
         match &self.state {
-            State::Installing(..) => {
-                ui.label(RichText::new("updating…").color(crate::style::ORANGE));
+            State::Installing(task) => {
+                ui.spinner();
+                ui.label(RichText::new("updating…").color(crate::style::ORANGE)).on_hover_text(task::step(&task.log).unwrap_or_default());
             }
             State::Done(v) => {
-                let v = v.clone();
-                if ui.button(RichText::new(format!("Updated to {v}: restart")).color(crate::style::GREEN)).clicked() {
+                let label = if self.git { "Updated: restart".to_string() } else { format!("Updated to {v}: restart") };
+                if ui.button(RichText::new(label).color(crate::style::GREEN)).clicked() {
                     self.restart(ui.ctx());
                 }
             }
             _ => {
                 if let Some(rel) = self.available.clone() {
-                    let label = format!("Update to {}", rel.version);
-                    let b = if self.installable {
-                        ui.button(RichText::new(label).color(crate::style::ORANGE)).on_hover_text(format!(
-                            "Sensorloom {} is out (you have {}). Downloads it, keeps your data, local/ and settings, sets up any new packages; the current version stays as a backup.\n\n{}",
-                            rel.version,
-                            current(),
-                            rel.notes.lines().take(12).collect::<Vec<_>>().join("\n")
-                        ))
+                    let label = if self.git { format!("Update ({})", rel.version) } else { format!("Update to {}", rel.version) };
+                    let notes = rel.notes.lines().take(12).collect::<Vec<_>>().join("\n");
+                    let about = if self.git {
+                        format!(
+                            "Gets the {} of this branch, sets up what they need and builds the app again. Files you changed stay as they are.\n\n{notes}",
+                            rel.version
+                        )
                     } else {
-                        ui.label(RichText::new(label).color(crate::style::ORANGE)).on_hover_text("This is a git checkout: update it with git pull")
+                        format!(
+                            "Sensorloom {} is out (you have {}). Downloads it, keeps your data, local/ and settings, sets up any new packages; the current version stays as a backup.\n\n{notes}",
+                            rel.version,
+                            current()
+                        )
                     };
-                    if b.clicked() && self.installable {
+                    if ui.add_enabled(self.installable, egui::Button::new(RichText::new(label).color(crate::style::ORANGE))).on_hover_text(about).clicked() {
                         self.install();
                     }
                 }
@@ -232,7 +241,17 @@ impl Updater {
     /// The Setup tab's Updates section.
     pub fn section(&mut self, ui: &mut egui::Ui) {
         ui.heading("Updates");
-        ui.label(format!("Sensorloom {} {}", current(), if self.installable { "(installed release)" } else { "(git checkout: update with git pull)" }));
+        ui.label(format!(
+            "Sensorloom {} {}",
+            current(),
+            if self.git {
+                "(git checkout)"
+            } else if self.installable {
+                "(installed release)"
+            } else {
+                ""
+            }
+        ));
         ui.horizontal(|ui| {
             if ui.add_enabled(!self.busy(), egui::Button::new("Check now")).clicked() {
                 self.check(ui.ctx());
@@ -241,8 +260,17 @@ impl Updater {
                 State::Checking(_) => {
                     ui.label("checking…");
                 }
+                State::Installing(task) => {
+                    ui.spinner();
+                    ui.label(task::step(&task.log).unwrap_or_else(|| "updating…".into()));
+                }
+                State::Done(_) => {
+                    if ui.button(RichText::new("Restart to use the new version").color(crate::style::GREEN)).clicked() {
+                        self.restart(ui.ctx());
+                    }
+                }
                 _ if self.available.is_some() => {
-                    ui.label(RichText::new(format!("{} is available", self.available.as_ref().unwrap().version)).color(crate::style::ORANGE));
+                    ui.label(RichText::new(format!("{} available", self.available.as_ref().unwrap().version)).color(crate::style::ORANGE));
                 }
                 _ if self.last_check > 0 && self.last_error.is_none() => {
                     ui.label(RichText::new("up to date").color(crate::style::GREEN));
@@ -252,16 +280,20 @@ impl Updater {
         });
         if self.installable {
             let mut auto = self.auto;
-            if ui
-                .checkbox(&mut auto, "Install updates automatically")
-                .on_hover_text("When a new release is out, install it at the next start of the app (never during a run). Restart to use it.")
-                .changed()
+            if !self.git
+                && ui
+                    .checkbox(&mut auto, "Install updates automatically")
+                    .on_hover_text("When a new release is out, install it at the next start of the app (never during a run). Restart to use it.")
+                    .changed()
             {
                 self.set_auto(auto);
             }
             if let Some(rel) = self.available.clone() {
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(!self.busy(), egui::Button::new(format!("Install {}", rel.version))).clicked() {
+                    if ui
+                        .add_enabled(!self.busy(), egui::Button::new(if self.git { "Update".to_string() } else { format!("Install {}", rel.version) }))
+                        .clicked()
+                    {
                         self.install();
                     }
                     if !rel.url.is_empty() && ui.button("What's new").clicked() {
@@ -292,6 +324,24 @@ fn running_runs(root: &Path) -> bool {
     loom_core::runs::list(root).iter().any(|r| r.state == "running")
 }
 
+/// The commits that the branch of this checkout has on GitHub and not here.
+fn new_commits(root: &Path) -> Result<Option<Release>, String> {
+    let git = |args: &[&str]| {
+        let o =
+            loom_core::sys::quiet("git").arg("-C").arg(root).args(args).env("GIT_TERMINAL_PROMPT", "0").env("GIT_SSH_COMMAND", "ssh -oBatchMode=yes").output();
+        let o = o.map_err(|e| format!("update check: git not found ({e})"))?;
+        o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string()).ok_or_else(|| String::from_utf8_lossy(&o.stderr).trim().to_string())
+    };
+    if git(&["rev-parse", "-q", "--verify", "@{u}"]).is_err() {
+        return Err("update check: this branch follows none on GitHub".into());
+    }
+    git(&["fetch", "-q"]).map_err(|_| "update check: GitHub could not be reached".to_string())?;
+    let log = git(&["log", "--format=- %s", "HEAD..@{u}"])?;
+    let n = log.lines().count();
+    let version = if n == 1 { "1 new change".to_string() } else { format!("{n} new changes") };
+    Ok((n > 0).then(|| Release { version, url: String::new(), notes: log }))
+}
+
 /// The newest release on GitHub (curl, as the installer does).
 fn latest() -> Result<Option<Release>, String> {
     let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
@@ -316,6 +366,21 @@ fn latest() -> Result<Option<Release>, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_checkout_sees_the_new_commits_of_its_branch() {
+        let t = std::env::temp_dir().join(format!("loom_update_{}", std::process::id()));
+        let sh = |cmd: &str| assert!(std::process::Command::new("sh").arg("-ec").arg(cmd).current_dir(&t).status().unwrap().success());
+        std::fs::create_dir_all(&t).unwrap();
+        sh("git init -q -b dev a; cd a; git config user.name t; git config user.email t@t; git commit -q --allow-empty -m one; cd ..; git clone -q a b");
+        assert!(super::new_commits(&t.join("b")).unwrap().is_none());
+        sh("cd a; git commit -q --allow-empty -m two; git commit -q --allow-empty -m three");
+        let r = super::new_commits(&t.join("b")).unwrap().unwrap();
+        assert_eq!((r.version.as_str(), r.notes.as_str()), ("2 new changes", "- three\n- two"));
+        assert!(super::new_commits(&t.join("a")).is_err()); // follows no branch
+        std::fs::remove_dir_all(&t).unwrap();
+    }
+
     #[test]
     fn versions_compare_as_numbers() {
         assert!(super::newer("0.10.0", "0.9.3"));

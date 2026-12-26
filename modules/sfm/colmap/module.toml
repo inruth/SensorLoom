@@ -8,7 +8,7 @@ description = "Features, matching, mapping, best sub-model, undistortion (images
 [check]                  # what `loom doctor` and Sensorloom Studio's Setup screen verify
 tools   = ["colmap"]
 imports = { gs = ["pycolmap", "PIL"] }
-hint    = "COLMAP 3.12 or newer on PATH (distro package or built from source); pycolmap comes with ./setup.sh."
+hint    = "Install in the Setup tab, or ./setup.sh: both download COLMAP. Your own (3.12 or newer, on PATH) works too."
 
 [entries.main]
 run     = "sfm.py"

@@ -1,6 +1,7 @@
 //! "Setup": what this machine has of what each module needs (loom_core::doctor, same as
 //! `loom-cli doctor`), with the fix for whatever is missing.
 use crate::style::{GRAY, GREEN, ORANGE, RED};
+use crate::task::{self, Task};
 use crate::Shared;
 use eframe::egui::{self, RichText};
 use loom_core::doctor::Report;
@@ -40,13 +41,144 @@ pub fn start(sh: &Shared) {
     });
 }
 
+/// "Install" in this tab: the setup script, running or finished, and which parts are ticked.
+#[derive(Default)]
+struct Install {
+    task: Option<Task>,
+    /// the last one: whether it succeeded, and its log
+    done: Option<(bool, std::path::PathBuf)>,
+    /// (option, ticked), made from what is installed when the first check is done
+    parts: Vec<(&'static str, bool)>,
+}
+
+static INSTALL: Mutex<Install> = Mutex::new(Install { task: None, done: None, parts: vec![] });
+
+/// Something that every installation needs is missing.
+pub fn incomplete(r: &Report) -> bool {
+    problems(r) > 0
+}
+
+pub fn installing() -> bool {
+    INSTALL.lock().unwrap().task.is_some()
+}
+
+/// The parts of the setup script that are a choice: option, name, what it is for, its runtime.
+fn parts() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
+    if cfg!(windows) {
+        return vec![("-Rig", "Sensor rigs", "LiDAR + cameras, from ROS recordings; ROS itself is not needed", "rig")];
+    }
+    vec![
+        ("--rig", "Sensor rigs", "LiDAR + cameras, from ROS recordings; ROS itself is not needed", "rig"),
+        ("--3dgut", "NVIDIA 3DGUT", "a third trainer, for wide-angle lenses; some GB more, takes a while to install; NVIDIA GPU only", "grut"),
+        ("--ros", "ROS 2 bags, one camera", "needs ROS 2 on this computer (/opt/ros)", "ros"),
+    ]
+}
+
+/// A step that only lacks a part nobody asked for: not a problem to report.
+fn left_out(m: &loom_core::doctor::ModuleCheck) -> bool {
+    !m.ok
+        && !m.missing.is_empty()
+        && m.missing.iter().all(|x| parts().iter().any(|p| x.starts_with(&format!("{} runtime: ", p.3)) && x.ends_with(" not found")))
+}
+
+/// How many steps lack something that belongs to every installation.
+fn problems(r: &Report) -> usize {
+    r.modules.values().filter(|m| !m.ok && !left_out(m)).count() + usize::from(r.profile_error.is_some())
+}
+
+/// The command that installs what is missing and the ticked parts.
+fn setup_command(root: &std::path::Path, ticked: &[&str]) -> std::process::Command {
+    // the choice of the processor on a computer with a GPU stays
+    let before = std::fs::read_to_string(root.join("config/setup-options")).unwrap_or_default();
+    let keep = |o: &str| before.split_whitespace().any(|x| x == o);
+    let mut c;
+    if cfg!(windows) {
+        c = loom_core::sys::quiet("powershell");
+        c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(root.join("setup.ps1"));
+        c.args(["-Cpu", "-SelfContained"].into_iter().filter(|o| keep(o)));
+    } else {
+        c = std::process::Command::new("bash");
+        c.arg(root.join("setup.sh")).args(["--yes", "--no-desktop"]);
+        c.args(["--cpu"].into_iter().filter(|o| keep(o)));
+    }
+    c.args(ticked).current_dir(root);
+    c
+}
+
+fn install_ui(ui: &mut egui::Ui, sh: &mut Shared, report: Option<&Report>, checking: bool) {
+    let mut s = INSTALL.lock().unwrap();
+    if let Some(ok) = s.task.as_mut().and_then(|t| t.poll()) {
+        let log = s.task.take().unwrap().log;
+        s.done = Some((ok, log));
+        s.parts.clear();
+        start(sh);
+    }
+    let missing = report.is_some_and(|r| problems(r) > 0);
+    if let Some(t) = &s.task {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(RichText::new(task::step(&t.log).unwrap_or_else(|| "Starting…".into())).strong());
+        });
+        for l in task::tail(&t.log, 6) {
+            ui.add(egui::Label::new(RichText::new(l).monospace().small().color(GRAY)).truncate());
+        }
+        ui.label(RichText::new("You can use the rest of the app meanwhile; keep it open until this is done.").color(GRAY));
+        return;
+    }
+    let Some(r) = report else { return };
+    let ready = |rt: &str| r.runtimes.get(rt).is_some_and(|i| i.error.is_none());
+    if s.parts.is_empty() && !checking {
+        s.parts = parts().iter().map(|p| (p.0, ready(p.3))).collect();
+    }
+    ui.label(RichText::new("Install").strong());
+    for (option, name, help, rt) in parts() {
+        let usable = option != "--3dgut" || r.gpu.is_some();
+        if let Some(p) = s.parts.iter_mut().find(|p| p.0 == option) {
+            ui.horizontal(|ui| {
+                let there = ready(rt);
+                ui.add_enabled(usable && !there, egui::Checkbox::new(&mut p.1, name));
+                ui.label(RichText::new(if there { "installed" } else { help }).color(GRAY));
+            });
+        }
+    }
+    let add = s.parts.iter().any(|p| p.1 && !parts().iter().any(|q| q.0 == p.0 && ready(q.3)));
+    ui.horizontal(|ui| {
+        let label = if missing || add { "Install what is missing" } else { "Repair" };
+        let b = ui.add_enabled(!checking, egui::Button::new(RichText::new(label).strong()));
+        let b = b.on_hover_text("Downloads and sets up everything the steps below need. Nothing that works is removed, and no administrator rights are used.");
+        if b.clicked() {
+            if loom_core::runs::list(&sh.root).iter().any(|r| r.state == "running") {
+                sh.error("a run is running: install after it has finished");
+                return;
+            }
+            let ticked: Vec<&str> = s.parts.iter().filter(|p| p.1).map(|p| p.0).collect();
+            match Task::start(setup_command(&sh.root, &ticked), &loom_core::sys::config_dir().join("sensorloom/setup.log")) {
+                Ok(t) => (s.task, s.done) = (Some(t), None),
+                Err(e) => sh.error(format!("could not start the setup: {e}")),
+            }
+        }
+        if !(missing || add) {
+            ui.label(RichText::new("everything you chose is installed").color(GREEN));
+        }
+    });
+    if let Some((ok, log)) = &s.done {
+        if *ok {
+            ui.label(RichText::new("Setup finished.").color(GREEN));
+        } else {
+            ui.colored_label(RED, format!("Setup stopped (log: {}):", log.display()));
+            ui.label(RichText::new(task::tail(log, 6).join("\n")).monospace().small());
+        }
+    }
+}
+
 /// Label of the Setup tab: a count of modules not ready, ✓, or … while checking.
 pub fn tab_label(sh: &Shared) -> RichText {
     let s = sh.doctor.lock().unwrap();
     match (&s.report, s.running) {
+        _ if installing() => RichText::new("Setup: installing…").color(ORANGE),
         (_, true) => RichText::new("Setup …"),
-        (Some(r), _) if r.all_ok() => RichText::new("Setup ✔"),
-        (Some(r), _) => RichText::new(format!("Setup ⚠ {}", r.modules.len() - r.ready() + usize::from(r.profile_error.is_some()))).color(ORANGE),
+        (Some(r), _) if problems(r) == 0 => RichText::new("Setup ✔"),
+        (Some(r), _) => RichText::new(format!("Setup ⚠ {}", problems(r))).color(ORANGE),
         (None, _) => RichText::new("Setup"),
     }
 }
@@ -69,19 +201,8 @@ pub fn ui(ui: &mut egui::Ui, sh: &mut Shared) {
                 }
             });
             ui.label("What each step needs on this machine. A step that is not ready can still be picked, but its run will fail.");
-            ui.horizontal(|ui| {
-                ui.label("First time? In a terminal, in the repo:");
-                let (setup, more) = if cfg!(windows) {
-                    ("powershell -ExecutionPolicy Bypass -File setup.ps1", "(add -Rig for sensor rigs)")
-                } else {
-                    ("./setup.sh", "(then ./setup.sh --3dgut and --ros for those parts)")
-                };
-                ui.code(setup);
-                if ui.small_button("copy").clicked() {
-                    ui.ctx().copy_text(setup.into());
-                }
-                ui.label(RichText::new(more).color(GRAY));
-            });
+            ui.add_space(4.0);
+            install_ui(ui, sh, report.as_ref(), running);
             ui.add_space(6.0);
             if let Some(e) = error {
                 ui.colored_label(RED, format!("Check failed: {e}"));
@@ -115,7 +236,10 @@ pub fn ui(ui: &mut egui::Ui, sh: &mut Shared) {
 
             ui.label(RichText::new("Python environments").strong());
             egui::Grid::new("rt").striped(true).show(ui, |ui| {
-                for (rt, i) in &r.runtimes {
+                // a part that was not chosen is no error
+                for (rt, i) in
+                    r.runtimes.iter().filter(|(rt, i)| !(i.error.as_ref().is_some_and(|e| e.ends_with(" not found")) && parts().iter().any(|p| p.3 == *rt)))
+                {
                     ui.label(if i.error.is_some() { RichText::new("✖").color(RED) } else { RichText::new("✔").color(GREEN) });
                     ui.label(RichText::new(rt).strong());
                     ui.label(RichText::new(i.python.as_deref().unwrap_or("-")).monospace());
@@ -139,13 +263,17 @@ pub fn ui(ui: &mut egui::Ui, sh: &mut Shared) {
                 ui.horizontal(|ui| {
                     if m.ok {
                         ui.label(RichText::new("✔").color(GREEN));
+                    } else if left_out(m) {
+                        ui.label(RichText::new("-").color(GRAY));
                     } else {
                         ui.label(RichText::new("✖").color(RED));
                     }
                     ui.label(RichText::new(id).strong());
                     ui.label(RichText::new(name).color(GRAY));
                 });
-                if !m.ok {
+                if left_out(m) {
+                    ui.indent(id, |ui| ui.label(RichText::new("not installed; tick its part above to add it").color(GRAY)));
+                } else if !m.ok {
                     ui.indent(id, |ui| {
                         for x in &m.missing {
                             ui.label(RichText::new(format!("missing: {x}")).color(ORANGE));
@@ -158,4 +286,18 @@ pub fn ui(ui: &mut egui::Ui, sh: &mut Shared) {
             }
         });
     });
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn install_runs_setup_without_questions() {
+        let c = super::setup_command(std::path::Path::new("/nowhere"), &[super::parts()[0].0]);
+        let args: Vec<_> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        if cfg!(windows) {
+            assert!(args.ends_with(&["-Rig".to_string()]));
+        } else {
+            assert_eq!(args, ["/nowhere/setup.sh", "--yes", "--no-desktop", "--rig"]);
+        }
+    }
 }

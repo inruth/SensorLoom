@@ -10,7 +10,7 @@ description = "CUDA 13.x toolkit and the Python runtimes whose torch / rasterize
 [check]                  # what `loom doctor` and Sensorloom Studio's Setup screen verify
 tools   = ["nvidia-smi", "nvcc"]
 imports = { gs = ["torch"] }
-hint    = "NVIDIA driver + CUDA 13 toolkit (CUDA_HOME, default /usr/local/cuda-13.1), then ./setup.sh for the gs venv."
+hint    = "NVIDIA driver 580 or newer; the rest comes with Install in the Setup tab, or ./setup.sh."
 
 [check_windows]          # instead of [check] on Windows, where the release brings gsplat compiled
 tools   = ["nvidia-smi"]
