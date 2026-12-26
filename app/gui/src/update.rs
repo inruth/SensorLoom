@@ -337,13 +337,14 @@ impl Updater {
                 });
             }
             if PathBuf::from(format!("{}.previous", self.root.display())).is_dir() {
-                ui.label(
-                    RichText::new(format!(
-                        "The version before the last update is kept; to go back: bash {}/scripts/install.sh --rollback",
-                        self.root.display()
-                    ))
-                    .weak(),
-                );
+                let back = format!("bash {}/scripts/install.sh --rollback", self.root.display());
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("previous version kept").weak())
+                        .on_hover_text(format!("The version before the last update is kept; to go back, close the app and run in a terminal: {back}"));
+                    if ui.button("Copy command to go back").on_hover_text(&back).clicked() {
+                        ui.ctx().copy_text(back.clone());
+                    }
+                });
             }
         }
         if let Some(e) = &self.last_error {

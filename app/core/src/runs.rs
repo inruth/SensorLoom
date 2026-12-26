@@ -162,6 +162,11 @@ pub fn stop(detail: &RunDetail) -> Result<String, String> {
     Err("nothing running".into())
 }
 
+/// What a step said about its own result although it went on (`@loom warn`).
+pub fn warnings(status: &J) -> Vec<&str> {
+    status.get("warnings").and_then(J::as_array).map(|a| a.iter().filter_map(J::as_str).collect()).unwrap_or_default()
+}
+
 /// Every numeric metric of a run, keyed `node.metric`, in node order (from the nodes' status files).
 pub fn metrics(d: &RunDetail) -> indexmap::IndexMap<String, f64> {
     let mut m = indexmap::IndexMap::new();

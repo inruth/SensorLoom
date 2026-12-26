@@ -3,11 +3,14 @@
 1. feature_extractor (masks/ used if present), 2. sequential or exhaustive matcher,
    A focal prior (params fov_deg / camera_params) is passed as --ImageReader.camera_params;
    COLMAP >= 4 needs one for fisheye models, else every pair is marked degenerate.
+   With a rig.json (COLMAP's format; from ingest.video for a 360 video) the lenses and the angles between the
+   views of one moment are known: they stay fixed, and each moment is placed as a whole.
 3. mapper, 4. keep the sub-model with the most registered images,
 5. image_undistorter for the images and, if present, for the masks too.
 """
 
 import glob
+import json
 import math
 import os
 import shutil
@@ -37,7 +40,7 @@ def colmap(*args):
 def mapper(*args):
     print('$ colmap mapper', ' '.join(args), flush=True)
     p = subprocess.Popen([COLMAP, 'mapper', *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', bufsize=1)
-    for line in loom_colmap.mapper_log(p.stdout, n_img):
+    for line in loom_colmap.mapper_log(p.stdout, *((n_img // len(rig), 'moments') if rig else (n_img,))):
         print(line, flush=True)
     if p.wait():
         raise subprocess.CalledProcessError(p.returncode, [COLMAP, 'mapper'])
@@ -49,6 +52,8 @@ os.makedirs(os.path.join(WORK, 'sparse'))
 n_img = sum(len(f) for _, _, f in os.walk(IMG))
 has_masks = os.path.isdir(MSK)
 print(f'{n_img} images, masks: {has_masks}')
+RIG = os.path.join(E['LOOM_IN_IMAGES'], 'rig.json')
+rig = json.load(open(RIG, encoding='utf-8'))[0]['cameras'] if os.path.exists(RIG) else None
 
 
 def focal_prior(model, fov_deg):
@@ -74,6 +79,9 @@ def focal_prior(model, fov_deg):
 
 model = P('camera_model')
 cam_params = P('camera_params').strip() or (focal_prior(model, float(P('fov_deg'))) if float(P('fov_deg')) > 0 else '')
+if rig:  # one lens model for all, known exactly
+    model, cam_params = rig[0]['camera_model_name'], ','.join(f'{v:g}' for v in rig[0]['camera_params'])
+    print(f'rig of {len(rig)} views per moment: lens and angles are known')
 if 'FISHEYE' in model and not cam_params:
     sys.exit(
         f'{model} needs a focal prior (COLMAP >= 4 rejects fisheye pairs without one): set sfm.colmap param fov_deg (horizontal field of view) or camera_params'
@@ -86,8 +94,7 @@ colmap(
     DB,
     '--image_path',
     IMG,
-    '--ImageReader.single_camera',
-    P('single_camera'),
+    *(['--ImageReader.single_camera_per_folder', '1'] if rig else ['--ImageReader.single_camera', P('single_camera')]),
     '--ImageReader.camera_model',
     model,
     *(['--ImageReader.camera_params', cam_params] if cam_params else []),
@@ -95,16 +102,22 @@ colmap(
     gpu,
     *(['--ImageReader.mask_path', MSK] if has_masks else []),
 )
+if rig:
+    colmap('rig_configurator', '--database_path', DB, '--rig_config_path', RIG)
 
 matcher = P('matcher')
 if matcher == 'auto':
     matcher = 'exhaustive' if n_img <= int(P('exhaustive_max')) else 'sequential'
     print(f'matcher auto -> {matcher}')
 loom.stage(f'matching ({matcher})')
+# views of one moment have no distance between them: nothing to measure depth from
+same = ['--FeatureMatching.skip_image_pairs_in_same_frame', '1'] if rig else []
 if matcher == 'sequential':
-    colmap('sequential_matcher', '--database_path', DB, '--SequentialMatching.overlap', P('overlap'), '--FeatureMatching.use_gpu', gpu)
+    # with a rig every neighbour is a whole moment, all its views against all
+    overlap = str(max(5, int(P('overlap')) // 3)) if rig else P('overlap')
+    colmap('sequential_matcher', '--database_path', DB, *same, '--SequentialMatching.overlap', overlap, '--FeatureMatching.use_gpu', gpu)
 else:
-    colmap('exhaustive_matcher', '--database_path', DB, '--FeatureMatching.use_gpu', gpu)
+    colmap('exhaustive_matcher', '--database_path', DB, *same, '--FeatureMatching.use_gpu', gpu)
 
 loom.stage('mapping')
 mapper(
@@ -115,6 +128,7 @@ mapper(
     '--output_path',
     os.path.join(WORK, 'sparse'),
     '--Mapper.ba_global_function_tolerance=0.000001',
+    *(loom_colmap.FIXED_RIG if rig else []),
     *(loom_colmap.FAST_MAPPING if P('mapping') == 'fast' else []),
 )
 
@@ -126,6 +140,8 @@ for p in sorted(glob.glob(os.path.join(WORK, 'sparse', '*'))):
 if not models:
     sys.exit('COLMAP produced no model')
 reg, _, best = max(models)
+for problem in loom_colmap.doubts(pycolmap.Reconstruction(best), n_img, len(rig) if rig else 1):
+    loom.warn(problem)
 loom.metric('registered', reg)
 loom.metric('images', n_img)
 loom.metric('models', len(models))

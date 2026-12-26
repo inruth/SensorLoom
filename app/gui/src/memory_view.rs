@@ -77,12 +77,11 @@ impl MemoryView {
         ui.ctx().request_repaint_after(EVERY);
         let Some(seen) = self.state.lock().unwrap().seen.clone() else { return };
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Memory").strong());
+            ui.label(RichText::new("Memory").strong()).on_hover_text("updates by itself");
             meter(ui, "RAM", &seen.ram);
             if let Some(v) = &seen.vram {
                 meter(ui, "Graphics", v);
             }
-            ui.label(RichText::new("updates by itself").weak().small());
         });
         let low = match &seen.forecast {
             Some(f) => {

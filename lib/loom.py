@@ -51,6 +51,11 @@ def metric(key, value):
     print(f'@loom metric {key} {value}', flush=True)
 
 
+def warn(text):
+    """The step goes on, but its result may not be what was wanted: shown with the run, not only in its log."""
+    print(f'@loom warn {" ".join(text.split())}', flush=True)
+
+
 def track(iterable, total=None, label=''):
     """Yield from `iterable`, reporting progress as it goes."""
     total = len(iterable) if total is None else total

@@ -223,6 +223,7 @@ ordinary log lines too, so any language can emit them:
 |---|---|
 | `@loom stage <label>` | a new phase starts (`features`, `train`, `export`); resets progress |
 | `@loom progress <done> <total> [label]` | progress within the current stage (`label` = unit, e.g. `images`) |
+| `@loom warn <text>` | the step goes on, but its result may not be what was wanted; shown with the run |
 | `@loom metric <key> <value>` | a result worth showing without opening files (`psnr 27.4`, `registered 1200`) |
 
 Helpers: `lib/loom.py` (`loom.stage()`, `loom.progress()` throttled to 1 line/s, `loom.metric()`,
@@ -377,7 +378,7 @@ they are expected to lose their partial output.
 | `video` | one video file |
 | `quest_capture` | Meta Quest 3 / 3S capture (OpenQuestCapture, Quest Reality Capture): its `.zip` or the folder with `hmd_poses.csv` |
 | `ros2bag` | a ROS recording: `.mcap`, `.db3` or ROS 1 `.bag`, the file or its folder |
-| `image_set` | folder: `images/**` (+ optional `masks/<image relpath>.png`, 255 = keep) + `frames.csv` (name, timestamp) |
+| `image_set` | folder: `images/**` (+ optional `masks/<image relpath>.png`, 255 = keep) + `frames.csv` (name, timestamp); optional `rig.json` (COLMAP rig format, one rig, with `camera_model_name` and `camera_params`): pictures with the same file name in its folders were taken at one moment, with known lenses and angles |
 | `colmap_dataset` | folder: `images/**`, `sparse/0/{cameras,images,points3D}.{bin,txt}`, optional `masks/<image relpath>.png` (COLMAP mask convention, 255 = keep), optional `sky/` and `movers/` in the same layout (255 = sky; person or vehicle; from `dataset.scene_masks`), optional `sparse/0/points3D.ply` |
 | `point_cloud` | `.ply` with x y z (+ red green blue) |
 | `splat_ply` | standard 3DGS `.ply` (SuperSplat / SIBR readable) |

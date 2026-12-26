@@ -1,5 +1,5 @@
 //! "Modules": the module tree as the app sees it (manifests only).
-use crate::style::{BLUE, GRAY};
+use crate::style::{self, BLUE, GRAY};
 use crate::{rel, Shared};
 use eframe::egui::{self, RichText};
 
@@ -17,7 +17,7 @@ impl ModulesView {
                     ui.label(RichText::new(format!("{cat}/")).strong()).on_hover_text(if sel == "many" { "select many" } else { "select one" });
                     for m in sh.mods.in_category(&cat) {
                         let is = self.selected.as_deref() == Some(m.id.as_str());
-                        if ui.selectable_label(is, format!("   {}", m.name)).clicked() {
+                        if style::hover(ui.selectable_label(is, format!("   {}", m.name)), &m.description).clicked() {
                             self.selected = Some(m.id.clone());
                         }
                     }
@@ -27,13 +27,13 @@ impl ModulesView {
         });
         egui::CentralPanel::default().show(root_ui, |ui| {
             let Some(m) = self.selected.as_ref().and_then(|id| sh.mods.map.get(id)) else {
-                ui.label(RichText::new("Select a module. Every pipeline step is one folder modules/<category>/<name>/ with a module.toml.").weak());
+                ui.label(RichText::new("Select a module.").weak())
+                    .on_hover_text("Every pipeline step is one folder modules/<category>/<name>/ with a module.toml.");
                 return;
             };
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.heading(&m.name);
+                style::hover(ui.heading(&m.name), &m.description);
                 ui.label(RichText::new(format!("{}   ·   {}   ·   select {}", m.id, rel(&sh.root, &m.dir), m.select)).monospace().weak());
-                ui.label(&m.description);
                 if let Some(g) = &m.gpu_match {
                     ui.label(format!("GPU match: \"{g}\""));
                 }
@@ -80,16 +80,15 @@ impl ModulesView {
                 if !m.params.is_empty() {
                     ui.add_space(6.0);
                     ui.label(RichText::new("Params").strong());
-                    egui::Grid::new("mparams").num_columns(4).striped(true).spacing([12.0, 4.0]).show(ui, |ui| {
-                        for h in ["name", "type", "default", "help"] {
+                    egui::Grid::new("mparams").num_columns(3).striped(true).spacing([12.0, 4.0]).show(ui, |ui| {
+                        for h in ["name", "type", "default"] {
                             ui.label(RichText::new(h).weak());
                         }
                         ui.end_row();
                         for (k, p) in &m.params {
-                            ui.label(RichText::new(k).monospace());
+                            style::hover(ui.label(RichText::new(k).monospace()), &p.help);
                             ui.label(if p.kind == "enum" { format!("enum {}", p.choices.join("|")) } else { p.kind.clone() });
                             ui.label(p.default.as_ref().map(|d| d.to_string()).unwrap_or_default());
-                            ui.label(&p.help);
                             ui.end_row();
                         }
                     });

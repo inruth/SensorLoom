@@ -5,6 +5,11 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
 
 ## Unreleased
 
+- **360 videos work in "Video to splat"**: they are recognised, cut into flat views and solved as one rig. Before, the run
+  finished with a wrong scene and said nothing.
+- A warning when the cameras COLMAP found look wrong: a stretched lens, or many pictures that could not be placed.
+  Steps can now warn about their own result; it shows with the run and at the end in the terminal.
+- A calmer app: explanations show when you hover over an option instead of all the time.
 - New options "Remove the sky" and "Remove people and vehicles", both off by default. With gsplat the sky stays empty instead
   of filling with smears, and all pictures vote on what is a person or a vehicle, so one missed in some pictures goes too.
   Run setup again to use them.

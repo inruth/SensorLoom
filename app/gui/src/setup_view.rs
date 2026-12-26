@@ -1,6 +1,6 @@
 //! "Setup": what this machine has of what each module needs (loom_core::doctor, same as
 //! `loom-cli doctor`), with the fix for whatever is missing.
-use crate::style::{GRAY, GREEN, ORANGE, RED};
+use crate::style::{self, GRAY, GREEN, ORANGE, RED};
 use crate::task::{self, Task};
 use crate::Shared;
 use eframe::egui::{self, RichText};
@@ -62,14 +62,15 @@ pub fn installing() -> bool {
     INSTALL.lock().unwrap().task.is_some()
 }
 
-/// The parts of the setup script that are a choice: option, name, what it is for, its runtime.
-fn parts() -> Vec<(&'static str, &'static str, &'static str, &'static str)> {
+/// The parts of the setup script that are a choice: option, name, what it is for, its runtime, what
+/// installing it costs.
+fn parts() -> Vec<(&'static str, &'static str, &'static str, &'static str, &'static str)> {
     if cfg!(windows) {
-        return vec![("-Rig", "Sensor rigs", "ROS recordings: LiDAR + cameras, or only a camera; ROS itself is not needed", "rig")];
+        return vec![("-Rig", "Sensor rigs", "ROS recordings: LiDAR + cameras, or only a camera; ROS itself is not needed", "rig", "")];
     }
     vec![
-        ("--rig", "Sensor rigs", "ROS recordings: LiDAR + cameras, or only a camera; ROS itself is not needed", "rig"),
-        ("--3dgut", "NVIDIA 3DGUT", "a third trainer, for wide-angle lenses; some GB more, takes a while to install; NVIDIA GPU only", "grut"),
+        ("--rig", "Sensor rigs", "ROS recordings: LiDAR + cameras, or only a camera; ROS itself is not needed", "rig", ""),
+        ("--3dgut", "NVIDIA 3DGUT", "a third trainer, for wide-angle lenses; NVIDIA GPU only", "grut", "some GB more, takes a while to install"),
     ]
 }
 
@@ -141,13 +142,19 @@ fn install_ui(ui: &mut egui::Ui, sh: &mut Shared, report: Option<&Report>, check
         s.parts = parts().iter().map(|p| (p.0, ready(p.3))).collect();
     }
     ui.label(RichText::new("Install").strong());
-    for (option, name, help, rt) in parts() {
+    for (option, name, help, rt, cost) in parts() {
         let usable = option != "--3dgut" || r.gpu.is_some();
         if let Some(p) = s.parts.iter_mut().find(|p| p.0 == option) {
             ui.horizontal(|ui| {
                 let there = ready(rt);
-                ui.add_enabled(usable && !there, egui::Checkbox::new(&mut p.1, name));
-                ui.label(RichText::new(if there { "installed" } else { help }).color(GRAY));
+                let r = ui.add_enabled(usable && !there, egui::Checkbox::new(&mut p.1, name));
+                style::hover(r, help);
+                let state = match (there, usable) {
+                    (true, _) => "installed",
+                    (_, false) => "needs an NVIDIA GPU",
+                    _ => cost,
+                };
+                ui.label(RichText::new(state).color(GRAY));
             });
         }
     }
@@ -201,7 +208,7 @@ pub fn ui(ui: &mut egui::Ui, sh: &mut Shared) {
     egui::CentralPanel::default().show(ui, |ui| {
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.heading("Setup");
+                ui.heading("Setup").on_hover_text("What each step needs on this machine. A step that is not ready can still be picked, but its run will fail.");
                 if ui.add_enabled(!running, egui::Button::new("⟳ Check again")).clicked() {
                     start(sh);
                 }
@@ -210,7 +217,6 @@ pub fn ui(ui: &mut egui::Ui, sh: &mut Shared) {
                     ui.label(RichText::new("checking tools and Python packages…").color(GRAY));
                 }
             });
-            ui.label("What each step needs on this machine. A step that is not ready can still be picked, but its run will fail.");
             ui.add_space(4.0);
             install_ui(ui, sh, report.as_ref(), running);
             ui.add_space(6.0);
@@ -244,7 +250,8 @@ pub fn ui(ui: &mut egui::Ui, sh: &mut Shared) {
             };
             ui.add_space(6.0);
 
-            ui.label(RichText::new("Python environments").strong());
+            ui.label(RichText::new("Python environments").strong())
+                .on_hover_text("Paths come from config/runtimes.toml and the platform module; set yours in config/local.toml.");
             egui::Grid::new("rt").striped(true).show(ui, |ui| {
                 // a part that was not chosen is no error
                 for (rt, i) in r.runtimes.iter().filter(|(rt, i)| !(i.error.as_ref().is_some_and(|e| e.ends_with(" not found")) && optional(rt))) {
@@ -255,7 +262,6 @@ pub fn ui(ui: &mut egui::Ui, sh: &mut Shared) {
                     ui.end_row();
                 }
             });
-            ui.label(RichText::new("Paths come from config/runtimes.toml and the platform module; set yours in config/local.toml.").color(GRAY).small());
             ui.add_space(6.0);
 
             ui.label(RichText::new(format!("Steps: {} of {} ready", r.ready(), r.modules.len())).strong());

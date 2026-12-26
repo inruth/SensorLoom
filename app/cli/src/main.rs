@@ -245,7 +245,15 @@ fn cmd_pipeline(root: &Path, a: Args, argv: &[String]) {
     let mut command = vec!["loom-cli".to_string()];
     command.extend(argv[1..].iter().cloned());
     match plan::run(&p, root, &CANCEL, true, command) {
-        Ok(o) if o.state == "ok" => println!("\nloom: done -> {}", p.run_dir.display()),
+        Ok(o) if o.state == "ok" => {
+            println!();
+            for (n, st) in runs::detail(&p.run_dir).iter().flat_map(|d| &d.nodes) {
+                for w in st.iter().flat_map(|s| runs::warnings(s)).filter(|_| n["state"] != "disabled") {
+                    println!("loom: WARNING from {}: {w}", n["id"].as_str().unwrap_or("?"));
+                }
+            }
+            println!("loom: done -> {}", p.run_dir.display())
+        }
         Ok(o) => {
             eprintln!("loom: {}\nloom: run {} -> {}", o.msg.unwrap_or_default(), o.state, p.run_dir.display());
             std::process::exit(exit_for(o.state));
@@ -302,5 +310,8 @@ fn cmd_status(root: &Path, a: Args) {
             }
         }
         println!("{line}");
+        for w in st.iter().flat_map(|s| runs::warnings(s)).filter(|_| state != "disabled") {
+            println!("               WARNING: {w}");
+        }
     }
 }

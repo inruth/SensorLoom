@@ -456,7 +456,7 @@ impl NewRun {
         let froms = uniq(self.setups.iter().map(|s| s.from.clone()).collect());
         let tos = uniq(self.setups.iter().filter(|s| s.from == cur_s.from).map(|s| s.to.clone()).collect());
         let mut pick: Option<usize> = None;
-        egui::Grid::new("what").num_columns(3).spacing([10.0, 6.0]).show(ui, |ui| {
+        egui::Grid::new("what").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
             ui.label("From").on_hover_text("the kind of recording");
             egui::ComboBox::from_id_salt("from").width(300.0).selected_text(&cur_s.from).show_ui(ui, |ui| {
                 for f in &froms {
@@ -465,7 +465,6 @@ impl NewRun {
                     }
                 }
             });
-            ui.label("");
             ui.end_row();
             ui.label("To").on_hover_text("what the run makes");
             egui::ComboBox::from_id_salt("to").width(300.0).selected_text(&cur_s.to).show_ui(ui, |ui| {
@@ -475,7 +474,6 @@ impl NewRun {
                     }
                 }
             });
-            ui.label("");
             ui.end_row();
             ui.label("Setup").on_hover_text("the camera or sensor rig the recording comes from");
             let shown = if cur.is_some() && cur_s.preset != self.preset && !self.preset.is_empty() {
@@ -483,22 +481,20 @@ impl NewRun {
             } else {
                 cur_s.label.clone()
             };
-            egui::ComboBox::from_id_salt("setup").width(300.0).selected_text(shown).show_ui(ui, |ui| {
+            let pipeline = self.pipeline.as_ref().map(|pl| format!("pipeline {}: {}", pl.stem(), pl.description)).unwrap_or_default();
+            let r = egui::ComboBox::from_id_salt("setup").width(300.0).selected_text(shown).show_ui(ui, |ui| {
                 for (i, s) in self.setups.iter().enumerate() {
                     if s.from == cur_s.from && s.to == cur_s.to {
-                        let r = ui.selectable_label(Some(i) == cur, &s.label).on_hover_text(&s.help);
+                        let r = style::hover(ui.selectable_label(Some(i) == cur, &s.label), &s.help);
                         if r.clicked() && Some(i) != cur {
                             pick = Some(i);
                         }
                     }
                 }
             });
-            ui.label(RichText::new(&cur_s.help).weak());
+            style::hover(r.response, &style::paragraphs(&[&cur_s.help, &pipeline]));
             ui.end_row();
         });
-        if let Some(pl) = &self.pipeline {
-            ui.label(RichText::new(format!("pipeline {}: {}", pl.stem(), pl.description)).weak());
-        }
         if let Some(i) = pick {
             let s = self.setups[i].clone();
             if s.pipe != self.pipe_idx {
@@ -545,7 +541,7 @@ impl NewRun {
         let bag = self.inputs.get("bag").map(|v| v.trim().to_string()).unwrap_or_default();
         egui::Grid::new("inputs").num_columns(4).spacing([10.0, 6.0]).show(ui, |ui| {
             for (name, spec) in &pl.inputs {
-                ui.label(RichText::new(name).strong()).on_hover_text(&spec.help);
+                style::hover(ui.label(RichText::new(name).strong()), &spec.help);
                 ui.label(RichText::new(format!("{}{}", spec.kind, if spec.optional { " (optional)" } else { "" })).weak());
                 let v = self.inputs.entry(name.clone()).or_default();
                 ui.horizontal(|ui| {
@@ -553,7 +549,7 @@ impl NewRun {
                     if is_rig {
                         // a saved rig, or a new one
                         let shown = if v.trim().is_empty() { "Choose a rig" } else { v.as_str() }.to_string();
-                        egui::ComboBox::from_id_salt(("rig", name)).width(512.0).selected_text(shown).show_ui(ui, |ui| {
+                        let r = egui::ComboBox::from_id_salt(("rig", name)).width(512.0).selected_text(shown).show_ui(ui, |ui| {
                             if ui
                                 .selectable_label(false, RichText::new("New custom rig…").strong())
                                 .on_hover_text("Describe a rig, starting from one of its recordings")
@@ -570,7 +566,8 @@ impl NewRun {
                                 }
                             }
                         });
-                    } else if ui.add(egui::TextEdit::singleline(v).desired_width(520.0).hint_text(&spec.help)).changed() {
+                        style::hover(r.response, &spec.help);
+                    } else if style::hover(ui.add(egui::TextEdit::singleline(v).desired_width(520.0).hint_text(&spec.help)), &spec.help).changed() {
                         changed = true;
                     }
                     if crate::pick::tool().is_some() {
@@ -586,7 +583,7 @@ impl NewRun {
                                 "Choose file…"
                             }),
                         );
-                        if b.on_hover_text(&spec.help).clicked() {
+                        if style::hover(b, &spec.help).clicked() {
                             want_pick = Some((name.clone(), folder, format!("{name}: {}", spec.help)));
                         }
                     }
@@ -651,7 +648,8 @@ impl NewRun {
                         (_, false) => m.name.clone(),
                     };
                     let r = ui.add_enabled(usable, egui::RadioButton::new(self.platform == short(&m.id), label));
-                    let r = r.on_hover_text(&m.description).on_disabled_hover_text(if sh.gpu_line().is_empty() {
+                    let slow = if cpu { "Much slower than the GPU, with smaller pictures and a lighter splat." } else { "" };
+                    let r = r.on_hover_text(style::paragraphs(&[&m.description, slow])).on_disabled_hover_text(if sh.gpu_line().is_empty() {
                         "no NVIDIA GPU found (nvidia-smi)"
                     } else {
                         "this GPU is too old for CUDA 13"
@@ -663,15 +661,15 @@ impl NewRun {
                     }
                 }
                 let gpu = sh.gpu_name();
-                ui.label(
-                    RichText::new(match (self.device(sh) == "cpu", gpu.is_empty()) {
-                        (true, true) => "no NVIDIA GPU found: smaller pictures and a lighter splat".to_string(),
-                        (true, false) if no_gpu => format!("{gpu} is too old (GTX 16 / RTX 20 series or newer): smaller pictures and a lighter splat"),
-                        (true, false) => "much slower than the GPU, with smaller pictures and a lighter splat".to_string(),
-                        (false, _) => gpu,
-                    })
-                    .weak(),
-                );
+                let found = match (self.device(sh) == "cpu", gpu.is_empty()) {
+                    (true, true) => "no NVIDIA GPU found".to_string(),
+                    (true, false) if no_gpu => format!("{gpu} is too old (GTX 16 / RTX 20 series or newer)"),
+                    (true, false) => String::new(),
+                    (false, _) => gpu,
+                };
+                if !found.is_empty() {
+                    ui.label(RichText::new(found).weak());
+                }
                 if switched {
                     self.profile_from_gpu = true;
                     self.hardware(sh);
@@ -685,8 +683,11 @@ impl NewRun {
                 let mut ps: Vec<_> = sh.mods.in_category("profiles").collect();
                 ps.sort_by_key(|m| (m.gpu_vram.unwrap_or(u64::MAX), m.id.clone()));
                 let device = self.device(sh);
-                for m in ps.into_iter().filter(|m| m.unusable(&device).is_none()) {
-                    if ui.radio_value(&mut self.profile, short(&m.id).to_string(), &m.name).on_hover_text(&m.description).changed() {
+                ps.retain(|m| m.unusable(&device).is_none());
+                let names: Vec<&str> = ps.iter().map(|m| m.name.as_str()).collect();
+                for m in &ps {
+                    let r = ui.radio_value(&mut self.profile, short(&m.id).to_string(), brief(&m.name, &names));
+                    if style::hover(r, &style::paragraphs(&[&m.name, &m.description])).changed() {
                         self.profile_from_gpu = false;
                         changed = true;
                     }
@@ -694,7 +695,9 @@ impl NewRun {
                 let line = sh.gpu_line();
                 if !line.is_empty() && device == "cuda" {
                     match loom_core::context::pick_profile(&sh.mods, "auto", &|| line.clone()) {
-                        Ok((m, how)) => ui.label(RichText::new(format!("this GPU: {} ({how})", m.name)).weak()),
+                        Ok((m, how)) => ui
+                            .label(RichText::new(format!("this GPU: {}", brief(&m.name, &names))).weak())
+                            .on_hover_text(style::paragraphs(&[&format!("{} ({how})", m.name), &m.description])),
                         Err(_) => ui.label(RichText::new("no profile fits this GPU; pick one").color(ORANGE)),
                     };
                     let has = loom_core::util::GpuInfo::parse(&line).vram_mib;
@@ -723,7 +726,7 @@ impl NewRun {
                         for m in sh.mods.in_category(slot) {
                             let why = m.unusable(&device);
                             let r = ui.add_enabled(why.is_none(), egui::RadioButton::new(choice.as_str() == short(&m.id), &m.name));
-                            let r = r.on_hover_text(&m.description).on_disabled_hover_text(why.unwrap_or_default());
+                            let r = style::hover(r, &style::paragraphs(&[&m.description, &why.unwrap_or_default()]));
                             if r.clicked() && choice.as_str() != short(&m.id) {
                                 *choice = short(&m.id).to_string();
                                 changed = true;
@@ -789,11 +792,12 @@ impl NewRun {
                         toggles.push((i, false)); // its steps only feed params this trainer lacks
                     }
                     let r = ui.add_enabled(ok, egui::Checkbox::new(&mut b, RichText::new(&o.label).strong()));
-                    let r = if ok { r.on_hover_text(&o.help) } else { r.on_disabled_hover_text(format!("not supported by {}", missing.join(", "))) };
+                    let why = if ok { String::new() } else { format!("not supported by {}", missing.join(", ")) };
+                    let r = style::hover(r, &style::paragraphs(&[&o.help, &why]));
                     if r.changed() {
                         toggles.push((i, b));
                     }
-                    ui.label(RichText::new(if ok { o.help.clone() } else { format!("not supported by {}", missing.join(", ")) }).weak());
+                    ui.label(RichText::new(why).weak());
                     ui.end_row();
                 }
             });
@@ -828,8 +832,7 @@ impl NewRun {
         } else {
             "Advanced: every step and its parameters".to_string()
         };
-        egui::CollapsingHeader::new(RichText::new(title).heading()).id_salt("advanced").default_open(nedits > 0).show(ui, |ui| {
-        ui.label(RichText::new("Not needed for a first run: the choices above set these. Values show where they come from: default < profile < pipeline < preset < set (your edit).").weak());
+        let advanced = egui::CollapsingHeader::new(RichText::new(title).heading()).id_salt("advanced").default_open(nedits > 0).show(ui, |ui| {
         ui.checkbox(&mut self.fresh, "Run every step again")
             .on_hover_text("Normally steps an earlier run finished with the same settings and inputs are reused, so another trainer starts right away on the same images. Training and scoring always run.");
         let plan_nodes = match &self.plan {
@@ -873,14 +876,16 @@ impl NewRun {
                     egui::Grid::new(("params", &n.id)).num_columns(4).striped(true).spacing([10.0, 4.0]).show(ui, |ui| {
                         for (pname, (val, src)) in resolved {
                             let spec = &m.params[pname];
-                            ui.label(pname).on_hover_text(format!("{} ({})", spec.help, spec.kind));
+                            let help = format!("{} ({})", spec.help, spec.kind);
+                            let help = help.trim();
+                            ui.label(pname).on_hover_text(help);
                             let ov = self.sets.entry(n.id.clone()).or_default();
                             let mut text = ov.get(pname).cloned().unwrap_or_else(|| val.edit_str());
                             let before = text.clone();
                             match spec.kind.as_str() {
                                 "bool" => {
                                     let mut b = matches!(text.to_lowercase().as_str(), "1" | "true" | "yes" | "on");
-                                    if ui.checkbox(&mut b, "").changed() {
+                                    if ui.checkbox(&mut b, "").on_hover_text(help).changed() {
                                         text = if b { "true".into() } else { "false".into() };
                                     }
                                 }
@@ -889,10 +894,10 @@ impl NewRun {
                                         for c in &spec.choices {
                                             ui.selectable_value(&mut text, c.clone(), c);
                                         }
-                                    });
+                                    }).response.on_hover_text(help);
                                 }
                                 _ => {
-                                    ui.add(egui::TextEdit::singleline(&mut text).desired_width(220.0));
+                                    ui.add(egui::TextEdit::singleline(&mut text).desired_width(220.0)).on_hover_text(help);
                                 }
                             }
                             if text != before {
@@ -921,6 +926,9 @@ impl NewRun {
             });
         }
         });
+        advanced.header_response.on_hover_text(
+            "Not needed for a first run: the choices above set these. Values show where they come from: default < profile < pipeline < preset < set (your edit).",
+        );
         if changed {
             self.dirty = true;
         }
@@ -938,14 +946,15 @@ impl NewRun {
         }
         ui.add_space(8.0);
         ui.heading("Result");
-        egui::Grid::new("controls").num_columns(3).spacing([10.0, 6.0]).show(ui, |ui| {
+        egui::Grid::new("controls").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
             for (c, differs) in &offered {
-                ui.label(&c.label).on_hover_text(&c.help);
+                style::hover(ui.label(&c.label), &c.help);
                 let now = self.controls.get(&c.id).cloned().unwrap_or_else(|| c.default().id.clone());
                 ui.horizontal(|ui| {
                     for (x, differs) in c.choices.iter().zip(differs) {
                         let r = ui.add_enabled(*differs, egui::RadioButton::new(now == x.id, &x.label));
-                        let r = r.on_hover_text(&x.help).on_disabled_hover_text("no difference on this machine: its profile is there already");
+                        let why = if *differs { "" } else { "no difference on this machine: its profile is there already" };
+                        let r = style::hover(r, &style::paragraphs(&[&x.help, why]));
                         if r.clicked() && now != x.id {
                             if x.set.is_empty() {
                                 self.controls.shift_remove(&c.id);
@@ -956,7 +965,6 @@ impl NewRun {
                         }
                     }
                 });
-                ui.label(RichText::new(c.choices.iter().find(|x| x.id == now).map_or("", |x| x.help.as_str())).weak());
                 ui.end_row();
             }
         });
@@ -993,6 +1001,17 @@ impl NewRun {
         }
         self.dirty = true;
         Ok(dir)
+    }
+}
+
+/// A profile's name up to the examples in brackets ("24 GB (RTX 4090)" -> "24 GB"), unless another
+/// one would then read the same.
+fn brief<'a>(name: &'a str, all: &[&str]) -> &'a str {
+    let short = name.split(" (").next().unwrap_or(name);
+    if all.iter().filter(|n| n.split(" (").next() == Some(short)).count() > 1 {
+        name
+    } else {
+        short
     }
 }
 
@@ -1086,5 +1105,16 @@ impl NewRun {
     /// Keep track of a runner started elsewhere (Resume), so its exit is reported.
     pub fn adopt(&mut self, name: String, child: Child, log: PathBuf) {
         self.children.push((name, child, log));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn profiles_show_their_size_only() {
+        let all = ["8 GB (RTX 4060)", "12 GB", "32 GB (RTX 5090), more detail"];
+        assert_eq!(all.map(|n| super::brief(n, &all)), ["8 GB", "12 GB", "32 GB"]);
+        let twice = ["8 GB (RTX 4060)", "8 GB (mine)"];
+        assert_eq!(twice.map(|n| super::brief(n, &twice)), twice);
     }
 }

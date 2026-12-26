@@ -433,12 +433,9 @@ impl RunsView {
     /// Compare mode: the ticked runs' settings and headline scores side by side (best in green),
     /// a plain-language reading of their diagnostics, and every other metric folded away.
     fn compare_ui(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal_wrapped(|ui| {
-            ui.heading("Compare runs");
-            ui.label(RichText::new("tick runs in the list; switch on Diagnostics in New run for the training-view and beside-the-path rows").weak());
-        });
+        ui.heading("Compare runs").on_hover_text("Tick runs in the list; switch on Diagnostics in New run for the training-view and beside-the-path rows");
         if self.compare_cache.is_empty() {
-            ui.label(RichText::new("No runs ticked.").weak());
+            ui.label(RichText::new("No runs ticked. Tick runs in the list.").weak());
             return;
         }
         let runs = &self.compare_cache;
@@ -734,7 +731,6 @@ impl RunsView {
             }
             if !live {
                 ui.menu_button("↻ Resume from…", |ui| {
-                    ui.label(RichText::new("Rerun from this node in the same run folder; earlier nodes' files are reused.").weak());
                     for (n, _) in &d.nodes {
                         let st = s(n, "state");
                         if st == "disabled" {
@@ -745,7 +741,9 @@ impl RunsView {
                             ui.close();
                         }
                     }
-                });
+                })
+                .response
+                .on_hover_text("Rerun from the chosen node in the same run folder; earlier nodes' files are reused.");
             }
             if ui.button("⎘ Load into New run").on_hover_text("Same pipeline, inputs, modules, preset and edits, new run name").clicked() {
                 let mut req = request_from_record(&sh.root, rec, false);
@@ -768,8 +766,8 @@ impl RunsView {
         if rec.get("preview") == Some(&J::Bool(true)) && matches!(d.state.as_str(), "ok" | "running") {
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("Quick preview").strong().color(style::BLUE));
-                ui.label("Trained only briefly on small pictures: look at the shape and what is missing, not at sharpness.");
+                ui.label(RichText::new("Quick preview").strong().color(style::BLUE))
+                    .on_hover_text("Trained only briefly on small pictures: look at the shape and what is missing, not at sharpness.");
                 if d.state == "ok"
                     && ui
                         .button(RichText::new("▶ Make the full version").strong())
@@ -902,6 +900,17 @@ impl RunsView {
                 ui.end_row();
             }
         });
+        for (n, st) in &d.nodes {
+            for w in st.iter().flat_map(|s| runs::warnings(s)).filter(|_| s(n, "state") != "disabled") {
+                ui.add_space(4.0);
+                // the table above can be wider than the window: wrap at what is visible
+                let width = (ui.clip_rect().right() - ui.cursor().left() - 12.0).max(200.0);
+                ui.scope(|ui| {
+                    ui.set_max_width(width);
+                    ui.add(egui::Label::new(RichText::new(format!("⚠ {}: {w}", s(n, "id"))).color(ORANGE)).wrap());
+                });
+            }
+        }
 
         // log
         ui.separator();

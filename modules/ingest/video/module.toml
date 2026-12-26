@@ -25,3 +25,14 @@ help = "Frames per second kept."
 type = "int"
 default = 1
 help = "Extract fps*N candidates and keep the sharpest of each N (variance of Laplacian). 1 = off, 3 = good start."
+
+[params.panorama]
+type    = "enum"
+choices = ["auto", "yes", "no"]
+default = "auto"
+help    = "360 video (equirectangular, 2:1): cut into 8 flat views per moment, which COLMAP places together. auto = when the file says so, or its pictures are full panoramas."
+
+[params.view_size]
+type = "int"
+default = 0
+help = "360 video: width and height of a flat view (px). 0 = as sharp as the video, at most 1600."

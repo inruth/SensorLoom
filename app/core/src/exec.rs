@@ -225,6 +225,13 @@ impl Status {
                     }
                     self.write();
                 }
+                "warn" if !rest.is_empty() => {
+                    // the step goes on, but its result may not be what was wanted
+                    if let J::Array(w) = self.d.entry("warnings").or_insert_with(|| json!([])) {
+                        w.push(json!(rest));
+                    }
+                    self.write();
+                }
                 _ => {}
             }
             return;
@@ -320,6 +327,7 @@ pub fn execute(job: &Job, cancel: &AtomicBool, echo: bool) -> std::result::Resul
     let mut last_log = String::new();
     let result = loop {
         attempt_no += 1;
+        st.d.remove("warnings"); // they were about the attempt before
         let mut changes = IndexMap::<String, String>::new();
         let mut mem = Map::new();
         if let (Some(fc), Some(m)) = (&job.fit, &machine) {
@@ -642,5 +650,17 @@ mod tests {
         assert_eq!(attempt_tail(log.as_bytes(), first.len()), "KeyError: 'X'\n");
         let long = "→".repeat(9000); // 3 bytes each: the cut falls inside one
         assert!(attempt_tail(long.as_bytes(), 0).ends_with('→'));
+    }
+
+    #[test]
+    fn a_step_can_warn() {
+        let p = std::env::temp_dir().join(format!("loom_warn_{}.json", std::process::id()));
+        let mut st = Status::new(p.clone(), Map::new());
+        assert!(crate::runs::warnings(&J::Object(st.d.clone())).is_empty());
+        st.feed("@loom warn the lens came out stretched", &[]);
+        st.feed("@loom warn", &[]);
+        st.feed("@loom warn only 40 of 100 pictures", &[]);
+        assert_eq!(crate::runs::warnings(&J::Object(st.d.clone())), ["the lens came out stretched", "only 40 of 100 pictures"]);
+        let _ = std::fs::remove_file(p);
     }
 }

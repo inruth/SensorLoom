@@ -46,6 +46,8 @@ pub struct Question {
     dataset: Option<PathBuf>,
     /// video file and the frames per second taken from it
     video: Option<(PathBuf, f64)>,
+    /// 360 video: param `panorama` (auto, yes, no) and `view_size` of ingest.video
+    pano: (String, u64),
 }
 
 impl Question {
@@ -60,13 +62,18 @@ impl Question {
             Some(PVal::Int(i)) => Some(*i as f64),
             _ => None,
         });
-        Some(Question { dataset: input("colmap_dataset"), video: input("video").zip(fps), job })
+        let ingest = |k: &str| {
+            let j = plan.nodes.iter().filter_map(|n| n.job.as_ref()).find(|j| j.mid == "ingest.video")?;
+            j.params.get(k).map(|v| v.env_str())
+        };
+        let pano = (ingest("panorama").unwrap_or_default(), ingest("view_size").and_then(|v| v.parse().ok()).unwrap_or(0));
+        Some(Question { dataset: input("colmap_dataset"), video: input("video").zip(fps), pano, job })
     }
 
     /// Changes when the answer could.
     pub fn key(&self) -> String {
         let p: Vec<String> = self.job.params.iter().map(|(k, v)| format!("{k}={}", v.env_str())).collect();
-        format!("{} {:?} {:?} {}", self.job.mid, self.dataset, self.video, p.join(" "))
+        format!("{} {:?} {:?} {:?} {}", self.job.mid, self.dataset, self.video, self.pano, p.join(" "))
     }
 
     /// Looks into the recording; slow enough to do once.
@@ -80,7 +87,8 @@ impl Question {
             c.env("PATH", p);
         }
         let o = c.args(["-nostdin", "-hide_banner", "-i"]).arg(video).stdin(Stdio::null()).output().ok()?;
-        video_pictures(&String::from_utf8_lossy(&o.stderr), *fps)
+        let text = String::from_utf8_lossy(&o.stderr);
+        Some(flat_views(video_pictures(&text, *fps)?, &text, &self.pano.0, self.pano.1))
     }
 
     fn ask(&self, pictures: &Pictures, ram: i64, vram: i64) -> Option<Fit> {
@@ -150,6 +158,19 @@ impl Fit {
         // 0 = full size
         f.width = if f.width == 0 && picture != i64::MAX { picture } else { f.width.min(picture) };
         f
+    }
+}
+
+/// A 360 video is cut into 8 square views per frame (lib/loom_pano.py). One that lost its note is only
+/// recognised by the step itself, from its pictures.
+fn flat_views(p: Pictures, text: &str, panorama: &str, view_size: u64) -> Pictures {
+    let says = Regex::new(r"(?i)spherical:\s*equirectangular").unwrap().is_match(text);
+    match p {
+        Pictures::Size(n, w, _) if panorama == "yes" || (panorama == "auto" && says) => {
+            let side = if view_size > 0 { view_size } else { (w / 4).min(1600) / 8 * 8 };
+            Pictures::Size(n * 8, side, side)
+        }
+        p => p,
     }
 }
 
@@ -242,6 +263,11 @@ mod tests {
         let t = format!("{t}    Side data:\n      displaymatrix: rotation of -90.00 degrees\n");
         assert_eq!(video_pictures(&t, 2.0), Some(Pictures::Size(181, 2160, 3840)));
         assert_eq!(video_pictures("Invalid data found", 2.0), None);
+        let (whole, note) = (Pictures::Size(100, 7680, 3840), "      spherical: equirectangular \n");
+        assert_eq!(flat_views(whole.clone(), note, "auto", 0), Pictures::Size(800, 1600, 1600));
+        assert_eq!(flat_views(whole.clone(), "", "yes", 960), Pictures::Size(800, 960, 960));
+        assert_eq!(flat_views(whole.clone(), "", "auto", 0), whole);
+        assert_eq!(flat_views(whole.clone(), note, "no", 0), whole);
     }
 
     #[test]

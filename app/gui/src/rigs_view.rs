@@ -338,7 +338,7 @@ fn settings_ui(ui: &mut egui::Ui, x: &mut Sensor) {
 /// Where one sensor sits: the reference, from /tf_static, or typed in.
 fn position_ui(ui: &mut egui::Ui, x: &mut Sensor, base_frame: &str, linked: &HashSet<String>) {
     if x.frame == base_frame && x.kind == "lidar" {
-        ui.label(RichText::new("reference (all positions are relative to it)").weak());
+        ui.label(RichText::new("reference").weak()).on_hover_text("all positions are relative to it");
         return;
     }
     let in_tf = linked.contains(&x.frame);
@@ -505,32 +505,38 @@ impl OwnModel {
             ui.end_row();
             match self.kind.as_str() {
                 "lidar" => {
-                    ui.label("Useful range (m)");
+                    let nearest = "Nearest: far enough to leave out the rig and whoever carries it, about 0.5 m; more if the datasheet's minimum is more.";
+                    let farthest = "Farthest: the datasheet's range at 10 % reflectivity, not the larger maximum.";
+                    ui.label("Useful range (m)").on_hover_text(format!("{nearest}\n\n{farthest}"));
                     ui.horizontal(|ui| {
-                        ui.add(egui::TextEdit::singleline(&mut self.range[0]).desired_width(50.0));
+                        ui.add(egui::TextEdit::singleline(&mut self.range[0]).desired_width(50.0)).on_hover_text(nearest);
                         ui.label("to");
-                        ui.add(egui::TextEdit::singleline(&mut self.range[1]).desired_width(50.0));
+                        ui.add(egui::TextEdit::singleline(&mut self.range[1]).desired_width(50.0)).on_hover_text(farthest);
                     });
                 }
                 "imu" => {
-                    ui.label("Acceleration");
+                    let help = "Read a recording that starts with the rig standing still: the wizard shows the reading. About 9.8 means m/s², about 1 means g.";
+                    ui.label("Acceleration").on_hover_text(help);
                     ui.horizontal(|ui| {
-                        ui.radio_value(&mut self.accel_g, false, "m/s²");
-                        ui.radio_value(&mut self.accel_g, true, "g");
+                        ui.radio_value(&mut self.accel_g, false, "m/s²").on_hover_text(help);
+                        ui.radio_value(&mut self.accel_g, true, "g").on_hover_text(help);
                     });
                 }
                 _ => {
-                    ui.label("Lens");
+                    let help = "Pinhole for normal lenses, fisheye for very wide ones, 360 for stitched panoramas twice as wide as high.\n\n\
+                                Lens numbers (fx, fy, cx, cy) belong to one camera, so they stay in the rig file.";
+                    ui.label("Lens").on_hover_text(help);
                     ui.horizontal(|ui| {
                         for m in LENSES {
-                            ui.radio_value(&mut self.lens, m.to_string(), lens_name(m));
+                            ui.radio_value(&mut self.lens, m.to_string(), lens_name(m)).on_hover_text(help);
                         }
                     });
                     ui.end_row();
-                    ui.label("Axes");
+                    let help = "Camera drivers normally use z forward; many 360 cameras use x forward. The test picture shows if it is wrong.";
+                    ui.label("Axes").on_hover_text(help);
                     ui.vertical(|ui| {
                         for a in sensors::AXES {
-                            ui.radio_value(&mut self.axes, a.to_string(), axes_name(a));
+                            ui.radio_value(&mut self.axes, a.to_string(), axes_name(a)).on_hover_text(help);
                         }
                     });
                 }
@@ -540,24 +546,6 @@ impl OwnModel {
             ui.add(egui::TextEdit::singleline(&mut self.source).desired_width(260.0).hint_text("optional: datasheet, measurement"));
             ui.end_row();
         });
-        ui.add_space(4.0);
-        ui.label(RichText::new("Where to find it").strong());
-        for t in match self.kind.as_str() {
-            "lidar" => [
-                "Farthest: the datasheet's range at 10 % reflectivity, not the larger maximum.",
-                "Nearest: far enough to leave out the rig and whoever carries it, about 0.5 m; more if the datasheet's minimum is more.",
-            ],
-            "imu" => ["Read a recording that starts with the rig standing still: the wizard shows the reading.", "About 9.8 means m/s², about 1 means g."],
-            _ => [
-                "Lens: pinhole for normal lenses, fisheye for very wide ones, 360 for stitched panoramas twice as wide as high.",
-                "Axes: camera drivers normally use z forward; many 360 cameras use x forward. The test picture shows if it is wrong.",
-            ],
-        } {
-            ui.label(format!("• {t}"));
-        }
-        if self.kind == "camera" {
-            ui.label(RichText::new("Lens numbers (fx, fy, cx, cy) belong to one camera, so they stay in the rig file.").weak());
-        }
     }
 }
 
@@ -645,8 +633,7 @@ impl RigsView {
 
     fn list_ui(&mut self, ui: &mut egui::Ui, sh: &mut Shared) -> Option<Request> {
         let mut out = None;
-        ui.heading("Rigs");
-        ui.label(
+        ui.heading("Rigs").on_hover_text(
             "A rig file describes a sensor rig: its LiDAR, cameras and IMU, their topics and where each sits on the rig. Runs from a rig recording use one.",
         );
         ui.add_space(6.0);
@@ -669,8 +656,8 @@ impl RigsView {
             ui.label(RichText::new("No rig files yet.").color(GRAY));
         }
         ui.add_space(16.0);
-        ui.heading("Sensor models");
-        ui.label("What is the same for every unit of a sensor. Pick one per sensor in a custom rig and its settings are filled in.");
+        ui.heading("Sensor models")
+            .on_hover_text("What is the same for every unit of a sensor. Pick one per sensor in a custom rig and its settings are filled in.");
         ui.add_space(6.0);
         if ui.button("Add my own…").clicked() {
             self.own = Some(OwnModel::new("lidar"));
@@ -712,10 +699,8 @@ impl RigsView {
         ui.add_space(6.0);
 
         // ---- 1. recording
-        ui.label(RichText::new("1. A recording of the rig").strong());
-        ui.label(
-            RichText::new("Any recording (the folder with its .mcap, .db3 or .bag file) with the sensors running; the next step reads its topics.").weak(),
-        );
+        let help = "Any recording (the folder with its .mcap, .db3 or .bag file) with the sensors running; the next step reads its topics.";
+        ui.label(RichText::new("1. A recording of the rig").strong()).on_hover_text(help);
         if let Some(r) = self.picking.as_ref().and_then(|p| p.poll()) {
             self.picking = None;
             if let Some(p) = r {
@@ -723,7 +708,7 @@ impl RigsView {
             }
         }
         ui.horizontal(|ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.bag).desired_width(520.0).hint_text("data/in/<recording>"));
+            ui.add(egui::TextEdit::singleline(&mut self.bag).desired_width(520.0).hint_text("data/in/<recording>")).on_hover_text(help);
             if crate::pick::tool().is_some() && ui.add_enabled(self.picking.is_none(), egui::Button::new("Choose folder…")).clicked() {
                 self.picking = crate::pick::start(ui.ctx(), "bag", true, "A recording of the rig", &sh.root.join("data/in"));
             }
@@ -784,16 +769,9 @@ impl RigsView {
 
         // ---- 2. sensors
         ui.add_space(10.0);
-        ui.label(RichText::new("2. Sensors and their models").strong());
-        ui.label(
-            RichText::new(format!(
-                "{:.0} s recorded, {} topics, {} static transforms. Tick the ones to use and pick each one's model; Generic works for any sensor.",
-                scan.seconds,
-                scan.topics.len(),
-                scan.edges.len()
-            ))
-            .weak(),
-        );
+        ui.label(RichText::new("2. Sensors and their models").strong())
+            .on_hover_text("Tick the ones to use and pick each one's model; Generic works for any sensor.");
+        ui.label(RichText::new(format!("{:.0} s recorded, {} topics, {} static transforms", scan.seconds, scan.topics.len(), scan.edges.len())).weak());
         let base_frame = self.sensors.iter().find(|x| x.on && x.kind == "lidar").map(|x| x.frame.clone()).unwrap_or_default();
         let linked = reachable(&scan.edges, &base_frame);
         let mut own_for: Option<usize> = None;
@@ -856,11 +834,8 @@ impl RigsView {
 
         // ---- 3. positions
         ui.add_space(10.0);
-        ui.label(RichText::new("3. Positions on the rig").strong());
-        ui.label(
-            RichText::new("Where each sensor sits, seen from the LiDAR. A sensor model cannot know this: it comes from the recording, or you measure it.")
-                .weak(),
-        );
+        ui.label(RichText::new("3. Positions on the rig").strong())
+            .on_hover_text("Where each sensor sits, seen from the LiDAR. A sensor model cannot know this: it comes from the recording, or you measure it.");
         let open = std::env::var("LOOM_STUDIO_RIG_OPEN").is_ok_and(|v| v.contains("guide"));
         egui::CollapsingHeader::new("How to find a position").id_salt("position-guide").default_open(open).show(ui, position_guide);
         egui::Grid::new("positions").num_columns(2).spacing([12.0, 6.0]).striped(true).show(ui, |ui| {
@@ -880,15 +855,12 @@ impl RigsView {
             ui.label(RichText::new(format!("saved as local/rigs/{}.toml", slug(&self.name))).weak());
         });
         let has_imu = self.sensors.iter().any(|x| x.on && x.kind == "imu");
-        ui.label(
-            RichText::new(if has_imu {
-                "Trajectory: worked out from the LiDAR and the IMU, because this rig has both."
-            } else {
-                "Trajectory: worked out from the LiDAR alone, because no IMU is ticked."
-            })
-            .weak(),
-        )
-        .on_hover_text("Chosen for you. To force one: New run > Advanced > rig_odometry > method");
+        let (how, why) = if has_imu {
+            ("Trajectory: LiDAR and IMU", "Worked out from the LiDAR and the IMU, because this rig has both.")
+        } else {
+            ("Trajectory: LiDAR alone", "Worked out from the LiDAR alone, because no IMU is ticked.")
+        };
+        ui.label(RichText::new(how).weak()).on_hover_text(format!("{why} Chosen for you. To force one: New run > Advanced > rig_odometry > method"));
         let problems = self.problems(&scan, &linked, &base_frame);
         for p in &problems {
             ui.colored_label(ORANGE, format!("• {p}"));
@@ -1075,13 +1047,12 @@ impl RigsView {
             ui.label(RichText::new(log.lines().rev().take(6).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n")).monospace().weak());
         }
         if let Some((p, tex)) = &self.check {
-            ui.label(
-                "The LiDAR map drawn over a few frames of every camera (blue near, red far). With the right calibration the colour changes sit on the edges in the photos. \
-                 If a camera's dots are shifted or turned, change its position on the rig above and test again.",
-            );
+            let help = "The LiDAR map drawn over a few frames of every camera (blue near, red far). With the right calibration the colour changes sit on the edges in the photos. \
+                 If a camera's dots are shifted or turned, change its position on the rig above and test again.";
+            ui.label("LiDAR map over the photos (blue near, red far)").on_hover_text(help);
             let w = ui.available_width().min(1200.0);
             let size = tex.size_vec2();
-            ui.add(egui::Image::new(tex).fit_to_exact_size(egui::vec2(w, w * size.y / size.x)));
+            ui.add(egui::Image::new(tex).fit_to_exact_size(egui::vec2(w, w * size.y / size.x))).on_hover_text(help);
             ui.horizontal(|ui| {
                 if ui.button("📂 Open picture").clicked() {
                     let _ = loom_core::sys::open(p);
