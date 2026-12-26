@@ -329,3 +329,70 @@ fn defaults_in_local_toml_choose_the_platform() {
     assert_eq!(loom_core::context::pick_platform(&mods, "cuda13", &gpu).unwrap().id, "platform.cuda13");
     std::fs::remove_dir_all(&t).unwrap();
 }
+
+/// What `train` gets with these controls: (param, value) lookups and the pinned params.
+fn trained(trainer: &str, controls: &[(&str, &str)], sets: &[&str], preview: bool) -> loom_core::Result<indexmap::IndexMap<String, String>> {
+    let mods = Modules::load(&root()).unwrap();
+    let r = Request {
+        controls: controls.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+        preview,
+        ..req("video_to_splat.toml", &[("trainers", trainer)], sets, &[])
+    };
+    let p = plan_with_gpu(&mods, &r, &|| "RTX 4060".to_string())?;
+    let env = p.nodes.iter().find(|n| n.id == "train").unwrap().job.as_ref().unwrap().env.clone();
+    Ok(env.into_iter().collect())
+}
+
+#[test]
+fn controls_change_the_profile_values_and_leave_your_own() {
+    let e = trained("gsplat", &[("quality", "sharp"), ("size", "small")], &[], false).unwrap();
+    assert_eq!((e["LOOM_P_MAX_WIDTH"].as_str(), e["LOOM_P_MAX_GAUSSIANS"].as_str()), ("1440", "500000"));
+    assert_eq!(e["LOOM_PINNED"], "", "the memory fit may lower what a control sets");
+    let e = trained("gsplat", &[("quality", "draft")], &["train.iterations=12000"], false).unwrap();
+    assert_eq!((e["LOOM_P_ITERATIONS"].as_str(), e["LOOM_P_DENSIFY_UNTIL_ITER"].as_str()), ("12000", "5000"));
+    assert!(trained("gsplat", &[("quality", "best")], &[], false).is_err());
+    assert!(trained("gsplat", &[("colour", "red")], &[], false).is_err());
+}
+
+#[test]
+fn a_preview_is_quick_whatever_else_is_set() {
+    for t in ["gsplat", INRIA, GRUT] {
+        let e = trained(t, &[("quality", "sharp")], &["train.iterations=40000", "train.max_width=0"], true).unwrap();
+        assert_eq!((e["LOOM_P_ITERATIONS"].as_str(), e["LOOM_P_MAX_WIDTH"].as_str(), e["LOOM_PINNED"].as_str()), ("3000", "640", ""), "{t}");
+    }
+}
+
+#[test]
+fn every_control_choice_fits_its_module() {
+    let mods = Modules::load(&root()).unwrap();
+    for m in mods.map.values() {
+        for p in mods.in_category("profiles") {
+            for c in m.controls.iter().flat_map(|c| c.choices.iter().map(move |x| (c, x))) {
+                let mut r = loom_core::params::resolve(m, p, None, None, &Default::default()).unwrap();
+                let chosen = [(c.0.id.clone(), c.1.id.clone())].into_iter().collect();
+                loom_core::control::adjust(m, &mut r, &chosen, true).unwrap();
+            }
+        }
+    }
+}
+
+#[test]
+fn a_choice_that_changes_nothing_is_marked() {
+    let mods = Modules::load(&root()).unwrap();
+    let pl = loom_core::Pipeline::load(&root().join("pipelines/video_to_splat.toml")).unwrap();
+    let slots = [("trainers".to_string(), "gsplat".to_string())].into_iter().collect();
+    let differs = |profile: &str| {
+        let o = loom_core::control::offered(&mods, &pl, &slots, profile);
+        assert_eq!(o.iter().map(|(c, _)| c.id.as_str()).collect::<Vec<_>>(), ["quality", "size"]);
+        (o[0].1[0], o[1].1[0])
+    };
+    assert_eq!(differs("rtx4060"), (true, true));
+    assert_eq!(differs("cpu").1, false, "the CPU profile has fewer Gaussians already");
+}
+
+#[test]
+fn the_command_line_says_the_same() {
+    let r = Request { controls: [("quality".into(), "draft".into())].into_iter().collect(), preview: true, fresh: true, ..Default::default() };
+    let a = r.to_args().join(" ");
+    assert!(a.contains("--control quality=draft") && a.contains("--preview") && a.contains("--fresh"), "{a}");
+}

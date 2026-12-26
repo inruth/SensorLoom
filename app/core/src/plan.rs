@@ -32,6 +32,10 @@ pub struct Request {
     pub from: Option<String>,
     /// run every step, also those an earlier run finished with the same settings (share.rs)
     pub fresh: bool,
+    /// simple controls: control id -> choice (control.rs)
+    pub controls: IndexMap<String, String>,
+    /// train briefly on small pictures, to see whether the recording works
+    pub preview: bool,
 }
 
 impl Request {
@@ -63,6 +67,9 @@ impl Request {
         for d in &self.disable {
             push("--disable", d.clone());
         }
+        for (k, v) in &self.controls {
+            push("--control", format!("{k}={v}"));
+        }
         if let Some(p) = &self.preset {
             push("--preset", p.clone());
         }
@@ -74,6 +81,9 @@ impl Request {
         }
         if self.fresh {
             a.push("--fresh".into());
+        }
+        if self.preview {
+            a.push("--preview".into());
         }
         a
     }
@@ -184,6 +194,15 @@ pub fn plan_with_gpu(mods: &Modules, req: &Request, gpu: &dyn Fn() -> String) ->
             bail_cfg!("no node '{f}'");
         }
     }
+    let module_of = |n: &crate::manifest::Node| match &n.slot {
+        Some(slot) => sel.get(slot).and_then(|c| mods.get(c, Some(slot)).ok()),
+        None => mods.get(n.module.as_deref().unwrap_or(""), None).ok(),
+    };
+    for c in req.controls.keys() {
+        if !pl.nodes.iter().filter_map(module_of).any(|m| m.controls.iter().any(|x| x.id == *c)) {
+            bail_cfg!("no step of this pipeline has a control '{c}' with these modules");
+        }
+    }
     let mut skipping = req.from.is_some();
     let mut outputs: IndexMap<String, PathBuf> = IndexMap::new();
     let mut nodes = Vec::new();
@@ -227,7 +246,8 @@ pub fn plan_with_gpu(mods: &Modules, req: &Request, gpu: &dyn Fn() -> String) ->
             bail_cfg!("node {}: {why}", n.id);
         }
         let cli = kv(&req.sets.iter().filter_map(|s| s.strip_prefix(&format!("{}.", n.id)).map(str::to_string)).collect::<Vec<_>>())?;
-        let resolved = params::resolve(m, &ctx.profile, ctx.preset.as_ref(), Some(&n.params), &cli)?;
+        let mut resolved = params::resolve(m, &ctx.profile, ctx.preset.as_ref(), Some(&n.params), &cli)?;
+        crate::control::adjust(m, &mut resolved, &req.controls, req.preview)?;
         if skipping && Some(&n.id) != req.from.as_ref() {
             pn.state = "reused".into();
             pn.resolved = Some(resolved);
@@ -370,6 +390,8 @@ pub fn run(plan: &Plan, root: &Path, cancel: &AtomicBool, echo: bool, command: V
         ("from", json!(plan.request.from)),
         ("inputs", json!(plan.request.inputs.iter().map(|(k, v)| (k.clone(), resolve(v).to_string_lossy().into_owned())).collect::<IndexMap<_, _>>())),
         ("set", json!(plan.request.sets)),
+        ("control", json!(plan.request.controls)),
+        ("preview", json!(plan.request.preview)),
     ] {
         record.insert(k.into(), v);
     }

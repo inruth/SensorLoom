@@ -24,6 +24,10 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
   old way.
 - The mapping step shows its progress (pictures placed). COLMAP's "Linear solver failure" and "Matrix not positive
   definite" warnings, which are normal and looked like an error, are summed up in one line.
+- **Simple controls** in New run: Quality (Draft, Standard, Sharper) and File size (Small, Normal, Large), instead
+  of trainer parameters. Also `--control quality=draft` on the command line.
+- **Quick preview**: trains briefly on small pictures to see whether a recording works. **Make the full version**
+  then continues with full training and keeps the steps before it. Also `--preview`.
 - **Fog score**: a scored run also measures how much of the picture is hidden by fog, on the camera path and one step
   beside it, and Compare shows it. Fog is big soft Gaussians hanging near the cameras: from the path they look like sky or
   wall, so PSNR does not show them.

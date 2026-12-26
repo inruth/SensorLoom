@@ -162,3 +162,52 @@ type = "bool"
 default = false
 help = "Remove fog while training: big soft Gaussians close to the cameras that no reconstructed point supports. They match the photos but hide the scene from one step aside (lib/loom_fog.py)."
 
+# ---- simple controls and quick preview (docs/MODULES.md, "Controls and preview")
+[[control]]
+id    = "quality"
+label = "Quality"
+help  = "How long to train, and on how large pictures."
+
+[[control.choice]]
+id    = "draft"
+label = "Draft"
+help  = "shorter training: ready much sooner, a little less detail"
+set   = { iterations = "<=7000", densify_until_iter = "<=5000" }
+
+[[control.choice]]
+id    = "standard"
+label = "Standard"
+help  = "the normal settings for this machine"
+
+[[control.choice]]
+id    = "sharp"
+label = "Sharper"
+help  = "larger pictures: finer detail, slower and needs more memory (made smaller again if it does not fit)"
+set   = { max_width = "x1.5" }
+
+[[control]]
+id    = "size"
+label = "File size"
+help  = "How many Gaussians the splat may have. Fewer: a smaller file that also runs on phones and in slow browsers."
+
+[[control.choice]]
+id    = "small"
+label = "Small"
+help  = "at most about 500,000 Gaussians (about 120 MB)"
+set   = { max_gaussians = "<=500000" }
+
+[[control.choice]]
+id    = "normal"
+label = "Normal"
+help  = "as many as the scene needs"
+
+[[control.choice]]
+id    = "large"
+label = "Large"
+help  = "more Gaussians for fine detail: a larger file, slower training"
+set   = { grow_grad2d = "x0.7" }
+
+[preview]
+iterations         = "<=3000"
+densify_until_iter = "<=2000"
+max_width          = "<=640"

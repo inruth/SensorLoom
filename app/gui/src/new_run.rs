@@ -4,6 +4,7 @@ use crate::style::{self, GRAY, ORANGE, RED};
 use crate::{rel, Shared};
 use eframe::egui::{self, RichText};
 use indexmap::IndexMap;
+use loom_core::control;
 use loom_core::manifest::Pipeline;
 use loom_core::params::Source;
 use loom_core::plan::{plan_with_gpu, Plan, Request};
@@ -41,6 +42,8 @@ pub struct NewRun {
     fresh: bool,
     /// node -> param -> text (only overridden params)
     sets: IndexMap<String, IndexMap<String, String>>,
+    /// simple controls: id -> choice, only those not on their default
+    controls: IndexMap<String, String>,
     name: String,
     name_auto: bool,
     plan: Option<Result<Plan, String>>,
@@ -147,6 +150,7 @@ impl NewRun {
                         self.slots.clear();
                         self.enable.clear();
                         self.sets.clear();
+                        self.controls.clear();
                         self.preset.clear();
                     }
                     for k in pl.inputs.keys() {
@@ -205,6 +209,8 @@ impl NewRun {
             name: Some(self.name.trim().to_string()).filter(|x| !x.is_empty()),
             from: None,
             fresh: self.fresh,
+            controls: self.controls.clone(),
+            preview: false,
         })
     }
 
@@ -243,6 +249,7 @@ impl NewRun {
             }
         }
         self.fresh = req.fresh;
+        self.controls = req.controls;
         self.preset = req.preset.unwrap_or_default();
         for s in req.sets {
             if let Some((node, rest)) = s.split_once('.') {
@@ -367,7 +374,18 @@ impl NewRun {
                 let ok = matches!(self.plan, Some(Ok(_))) && !exists;
                 let b = ui.add_enabled(ok, egui::Button::new(RichText::new("▶  Start run").strong().size(16.0)));
                 if b.clicked() {
-                    match self.launch(sh) {
+                    match self.launch(sh, false) {
+                        Ok(dir) => started = Some(dir),
+                        Err(e) => sh.error(e),
+                    }
+                }
+                let b = ui.add_enabled(ok, egui::Button::new(RichText::new("⏩  Quick preview").size(16.0)));
+                let b = b.on_hover_text(
+                    "Trains only briefly on small pictures, to see whether the recording works before the long run. \
+                     The full version made from it keeps the steps before training, so they are not done twice.",
+                );
+                if b.clicked() {
+                    match self.launch(sh, true) {
                         Ok(dir) => started = Some(dir),
                         Err(e) => sh.error(e),
                     }
@@ -611,6 +629,8 @@ impl NewRun {
             let start = cur.and_then(|p| if p.is_dir() { Some(p) } else { p.parent().map(Path::to_path_buf) }).filter(|p| p.is_dir()).unwrap_or(fallback);
             self.picking = crate::pick::start(ui.ctx(), &key, folder, &title, &start);
         }
+
+        changed |= self.controls_ui(ui, sh, &pl);
 
         ui.add_space(8.0);
         ui.heading("Run on");
@@ -901,26 +921,68 @@ impl NewRun {
         }
     }
 
-    fn launch(&mut self, sh: &mut Shared) -> Result<PathBuf, String> {
+    /// The simple controls the chosen modules offer; returns true when one was changed.
+    fn controls_ui(&mut self, ui: &mut egui::Ui, sh: &Shared, pl: &Pipeline) -> bool {
+        let offered = control::offered(&sh.mods, pl, &self.slots, &self.profile);
+        // a trainer without a control must not get the choice made for another one
+        let n = self.controls.len();
+        self.controls.retain(|k, v| offered.iter().any(|(c, _)| c.id == *k && c.choices.iter().any(|x| x.id == *v)));
+        let mut changed = self.controls.len() != n;
+        if offered.is_empty() {
+            return changed;
+        }
+        ui.add_space(8.0);
+        ui.heading("Result");
+        egui::Grid::new("controls").num_columns(3).spacing([10.0, 6.0]).show(ui, |ui| {
+            for (c, differs) in &offered {
+                ui.label(&c.label).on_hover_text(&c.help);
+                let now = self.controls.get(&c.id).cloned().unwrap_or_else(|| c.default().id.clone());
+                ui.horizontal(|ui| {
+                    for (x, differs) in c.choices.iter().zip(differs) {
+                        let r = ui.add_enabled(*differs, egui::RadioButton::new(now == x.id, &x.label));
+                        let r = r.on_hover_text(&x.help).on_disabled_hover_text("no difference on this machine: its profile is there already");
+                        if r.clicked() && now != x.id {
+                            if x.set.is_empty() {
+                                self.controls.shift_remove(&c.id);
+                            } else {
+                                self.controls.insert(c.id.clone(), x.id.clone());
+                            }
+                            changed = true;
+                        }
+                    }
+                });
+                ui.label(RichText::new(c.choices.iter().find(|x| x.id == now).map_or("", |x| x.help.as_str())).weak());
+                ui.end_row();
+            }
+        });
+        changed
+    }
+
+    fn launch(&mut self, sh: &mut Shared, preview: bool) -> Result<PathBuf, String> {
         if self.name_auto {
             if let Some(pl) = &self.pipeline {
                 self.name = auto_name(pl);
             }
         }
         self.replan(sh);
-        let req = self.request().ok_or("no pipeline")?;
+        let mut req = self.request().ok_or("no pipeline")?;
         let plan = match &self.plan {
             Some(Ok(p)) => p.clone(),
             Some(Err(e)) => return Err(e.clone()),
             None => return Err("no plan".into()),
         };
-        let dir = plan.run_dir.clone();
+        let (mut name, mut dir) = (plan.name.clone(), plan.run_dir.clone());
+        if preview {
+            (name, dir) = free_name(&sh.root, &format!("{name}{PREVIEW}"));
+            req.name = Some(name.clone());
+            req.preview = true;
+        }
         if dir.join("run.json").exists() {
             return Err(format!("{} already exists", rel(&sh.root, &dir)));
         }
         let child = spawn_runner(&sh.root, &req, &dir)?;
-        sh.note(format!("started {} (runner pid {})", plan.name, child.id()));
-        self.children.push((plan.name.clone(), child, dir.join("runner.log")));
+        sh.note(format!("started {name} (runner pid {})", child.id()));
+        self.children.push((name, child, dir.join("runner.log")));
         if self.name_auto {
             self.name = auto_name(&plan.pipeline);
         }
@@ -939,6 +1001,17 @@ fn default_profile(sh: &Shared, device: &str) -> String {
     let mut ps: Vec<_> = sh.mods.in_category("profiles").collect();
     ps.sort_by_key(|m| m.gpu_vram.unwrap_or(u64::MAX));
     ps.first().map(|m| short(&m.id).to_string()).unwrap_or_else(|| "rtx4060".into())
+}
+
+/// Ending of the run names of quick previews.
+pub const PREVIEW: &str = "_preview";
+
+/// `name`, or `name_2`, ... if there is a run of that name.
+pub fn free_name(root: &Path, name: &str) -> (String, PathBuf) {
+    let dir = |n: &str| root.join("data/out").join(n);
+    let n = (1..).map(|i| if i == 1 { name.to_string() } else { format!("{name}_{i}") }).find(|n| !dir(n).exists()).unwrap();
+    let d = dir(&n);
+    (n, d)
 }
 
 fn auto_name(pl: &Pipeline) -> String {

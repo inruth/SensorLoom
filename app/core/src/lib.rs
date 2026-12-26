@@ -6,6 +6,7 @@
 //! Nothing here depends on a GUI; `loom-cli` and `loom-studio` are thin layers on top.
 
 pub mod context;
+pub mod control;
 pub mod doctor;
 pub mod exec;
 pub mod forecast;

@@ -14,14 +14,16 @@ usage: loom list
        loom run <module[:entry]> --out DIR [--in NAME=PATH]... [--set P=V]... [--preset X] [--dry-run]
        loom pipeline <file.toml> [--input N=PATH]... [--platform P] [--profile P] [--select CAT=MOD]...
                     [--set NODE.P=V]... [--enable NODE]... [--disable NODE]... [--preset X] [--name RUN]
-                    [--from NODE] [--fresh] [--dry-run]
+                    [--control NAME=CHOICE]... [--preview] [--from NODE] [--fresh] [--dry-run]
        loom status [data/out/<run>]
        loom doctor [--platform P] [--profile P] [--json]
 
   loom pipeline pipelines/video_to_splat.toml --input video=data/in/clip.mp4 --select trainers=gsplat
   loom run ingest.video --in video=data/in/clip.mp4 --out data/out/test/frames --set fps=2
 
-Param precedence: module default < profile override < pipeline node < preset < --set.
+Param precedence: module default < profile override < pipeline node < preset < --control < --set < --preview.
+--control quality=draft and the like are the simple controls of the trainers (loom show <module>); --preview
+trains briefly on small pictures, and the full run after it keeps the steps before training.
 A pipeline run writes data/out/<run>/run.json and <node>/<entry>.status.json; Ctrl+C stops it,
 --from NODE resumes. Steps an earlier run finished with the same settings and inputs are linked, not
 run again (training and scoring always run); --fresh runs them all. Exit codes: 0 ok, 1 an entry failed, 2 configuration error, 130 cancelled.
@@ -116,7 +118,7 @@ fn main() {
         "list" => cmd_list(&root),
         "show" => cmd_show(&root, Args::parse(rest, &[])),
         "run" => cmd_run(&root, Args::parse(rest, &["dry-run"])),
-        "pipeline" => cmd_pipeline(&root, Args::parse(rest, &["dry-run", "fresh"]), &argv),
+        "pipeline" => cmd_pipeline(&root, Args::parse(rest, &["dry-run", "fresh", "preview"]), &argv),
         "status" => cmd_status(&root, Args::parse(rest, &[])),
         "doctor" => cmd_doctor(&root, Args::parse(rest, &["json"])),
         other => die(format!("unknown command {other:?}")),
@@ -149,6 +151,9 @@ fn cmd_show(root: &Path, a: Args) {
             e.inputs,
             e.outputs.iter().map(|(k, o)| (k.as_str(), o.kind.as_str())).collect::<Vec<_>>()
         );
+    }
+    for c in &m.controls {
+        println!("  control {}: {}", c.id, c.choices.iter().map(|x| x.id.as_str()).collect::<Vec<_>>().join(" | "));
     }
     println!("  params with profile {}:", ctx.profile.id);
     let r = params::resolve(m, &ctx.profile, None, None, &IndexMap::new()).or_die();
@@ -218,6 +223,8 @@ fn cmd_pipeline(root: &Path, a: Args, argv: &[String]) {
         name: a.one("name"),
         from: a.one("from"),
         fresh: a.flag("fresh"),
+        controls: plan::kv(&a.many("control")).or_die(),
+        preview: a.flag("preview"),
     };
     let mut p = plan::plan(&mods, &req).or_die();
     loom_core::share::share(&mut p, &mods).or_die();

@@ -198,6 +198,13 @@ impl Pictures {
     }
 }
 
+/// "quality=draft  size=small  quick preview": the simple controls a run was made with.
+fn controls_text(rec: &J) -> String {
+    let chosen = rec.get("control").and_then(J::as_object).into_iter().flatten().map(|(k, v)| format!("{k}={}", v.as_str().unwrap_or("")));
+    let preview = (rec.get("preview") == Some(&J::Bool(true))).then(|| "quick preview".to_string());
+    chosen.chain(preview).collect::<Vec<_>>().join("  ")
+}
+
 /// Point a request made from an old run at this folder's files (runs::moved), and say what changed.
 /// The second text names files found by their name only, which can be other recordings.
 pub fn follow_moved(root: &Path, req: &mut Request) -> (Option<String>, Option<String>) {
@@ -258,6 +265,8 @@ pub fn request_from_record(root: &Path, rec: &J, exact_profile: bool) -> Request
         name: Some(s(rec, "name").to_string()),
         from: None,
         fresh: false,
+        controls: map("control"),
+        preview: rec.get("preview") == Some(&J::Bool(true)),
     }
 }
 
@@ -462,6 +471,7 @@ impl RunsView {
                     };
                     [list("enable", "+"), list("disable", "−")].concat().join(" ")
                 });
+                setting(ui, "result", &controls_text);
                 setting(ui, "set", &|r| {
                     r.get("set").and_then(J::as_array).map(|a| a.iter().filter_map(J::as_str).collect::<Vec<_>>().join(" ")).unwrap_or_default()
                 });
@@ -573,6 +583,28 @@ impl RunsView {
         }
     }
 
+    /// The run a quick preview was for, with the same settings.
+    fn full_version(&mut self, sh: &mut Shared, d: &RunDetail) {
+        let mut req = request_from_record(&sh.root, &d.record, true);
+        let name = s(&d.record, "name");
+        let (name, dir) = crate::new_run::free_name(&sh.root, name.split(crate::new_run::PREVIEW).next().filter(|n| !n.is_empty()).unwrap_or(name));
+        req.name = Some(name.clone());
+        req.preview = false;
+        let (moved, unsure) = follow_moved(&sh.root, &mut req);
+        if let Some(e) = unsure {
+            return sh.error(e);
+        }
+        let moved = moved.map(|m| format!("; {m}")).unwrap_or_default();
+        match crate::new_run::spawn_runner(&sh.root, &req, &dir) {
+            Ok(child) => {
+                sh.note(format!("started {name}{moved}"));
+                self.started.push((name, child, dir.join("runner.log")));
+                self.select(dir);
+            }
+            Err(e) => sh.error(e),
+        }
+    }
+
     /// What went wrong, what to try, and the buttons for it.
     fn problem_ui(&mut self, ui: &mut egui::Ui, sh: &mut Shared, d: &RunDetail, p: &Problem) {
         egui::Frame::group(ui.style()).stroke(egui::Stroke::new(1.0, style::state_color(&d.state))).show(ui, |ui| {
@@ -654,6 +686,10 @@ impl RunsView {
             if !sets.is_empty() {
                 row("set", sets.join("  "));
             }
+            let controls = controls_text(rec);
+            if !controls.is_empty() {
+                row("result", controls);
+            }
             if let Some(f) = rec.get("from").and_then(J::as_str) {
                 row("resumed from", f.to_string());
             }
@@ -727,6 +763,22 @@ impl RunsView {
             if sh.report.is_none() && std::env::var_os("LOOM_STUDIO_REPORT").is_some() {
                 sh.report = Some(crate::report::Dialog::for_problem(&p));
             }
+        }
+
+        if rec.get("preview") == Some(&J::Bool(true)) && matches!(d.state.as_str(), "ok" | "running") {
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Quick preview").strong().color(style::BLUE));
+                ui.label("Trained only briefly on small pictures: look at the shape and what is missing, not at sharpness.");
+                if d.state == "ok"
+                    && ui
+                        .button(RichText::new("▶ Make the full version").strong())
+                        .on_hover_text("Starts a run with the same settings and full training. It uses this run's files for the steps before training, so keep this run's folder.")
+                        .clicked()
+                {
+                    self.full_version(sh, d);
+                }
+            });
         }
 
         // the splats this run made (trainer and cleanup outputs of type splat_ply), newest step last;

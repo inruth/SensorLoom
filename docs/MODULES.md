@@ -107,7 +107,38 @@ max_width   = 1200
 ```
 
 Param precedence (lowest → highest): module default → profile override → pipeline node
-`params` → preset (`pipelines/presets/*.toml`, camera-type param sets) → command line `--set`.
+`params` → preset (`pipelines/presets/*.toml`, camera-type param sets) → simple controls
+(`--control`) → command line `--set` → `--preview`.
+
+### Controls and preview
+
+A module can offer a few choices in plain words over its params. New run shows them under
+"Result"; on the command line they are `--control quality=draft`. `[preview]` holds what
+`--preview` (the **Quick preview** button) changes.
+
+```toml
+[[control]]
+id    = "quality"
+label = "Quality"
+help  = "..."
+[[control.choice]]
+id    = "draft"
+label = "Draft"
+help  = "shown next to the choice"
+set   = { iterations = "<=7000", max_width = "x0.5" }
+[[control.choice]]                   # exactly one choice without `set`: the default
+id    = "standard"
+label = "Standard"
+
+[preview]
+iterations = "<=3000"
+```
+
+A value is a plain value, `"x1.5"` (times what profile, pipeline and preset give) or `"<=7000"` (at
+most; a param at 0 counts as "no limit"). A control never changes a param the user set; a preview
+does. Neither is pinned, so the memory fit may lower the values further. Trainers share the
+ids `quality` and `size`, so a choice stays when the trainer is switched. Give `[preview]` only to steps
+that always run (trainers): the steps before them are then the same as in the full run, which reuses them.
 
 ### Platform modules and runtimes
 

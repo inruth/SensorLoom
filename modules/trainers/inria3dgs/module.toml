@@ -118,3 +118,53 @@ help = "freespace_weight: a ray is free up to this many metres (+3 % of the dept
 type = "int"
 default = 2
 help = "freespace_weight: a voxel is free when at least this many views' rays passed through it."
+
+# ---- simple controls and quick preview (docs/MODULES.md, "Controls and preview")
+[[control]]
+id    = "quality"
+label = "Quality"
+help  = "How long to train, and on how large pictures."
+
+[[control.choice]]
+id    = "draft"
+label = "Draft"
+help  = "shorter training: ready much sooner, a little less detail"
+set   = { iterations = "<=7000", densify_until_iter = "<=5000" }
+
+[[control.choice]]
+id    = "standard"
+label = "Standard"
+help  = "the normal settings for this machine"
+
+[[control.choice]]
+id    = "sharp"
+label = "Sharper"
+help  = "larger pictures: finer detail, slower and needs more memory (made smaller again if it does not fit)"
+set   = { max_width = "x1.5" }
+
+[[control]]
+id    = "size"
+label = "File size"
+help  = "How many Gaussians the splat may have. Fewer: a smaller file that also runs on phones and in slow browsers."
+
+[[control.choice]]
+id    = "small"
+label = "Small"
+help  = "about half the Gaussians or fewer"
+set   = { densify_grad_threshold = "x2" }
+
+[[control.choice]]
+id    = "normal"
+label = "Normal"
+help  = "as many as the scene needs"
+
+[[control.choice]]
+id    = "large"
+label = "Large"
+help  = "more Gaussians for fine detail: a larger file, slower training"
+set   = { densify_grad_threshold = "x0.7" }
+
+[preview]
+iterations         = "<=3000"
+densify_until_iter = "<=2000"
+max_width          = "<=640"

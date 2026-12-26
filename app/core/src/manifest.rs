@@ -70,6 +70,9 @@ pub struct Module {
     pub env: IndexMap<String, String>,
     pub entries: IndexMap<String, Entry>,
     pub params: IndexMap<String, ParamSpec>,
+    /// choices in plain words over the params, and the params of a quick preview (control.rs)
+    pub controls: Vec<crate::control::Control>,
+    pub preview: Table,
     /// profile modules: module id -> param -> value
     pub overrides: IndexMap<String, Table>,
     /// profile modules: substring of the nvidia-smi GPU name
@@ -184,6 +187,8 @@ impl Module {
             gpu_match: tbl(&t, "gpu").and_then(|g| s(g, "match")),
             gpu_vram: tbl(&t, "gpu").and_then(|g| g.get("vram_mib")).and_then(Value::as_integer).map(|v| v as u64),
             runtimes: tbl(&t, "runtimes").cloned().unwrap_or_default(),
+            controls: crate::control::parse(&id, &t)?,
+            preview: tbl(&t, "preview").cloned().unwrap_or_default(),
             id,
             dir,
             env,

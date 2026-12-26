@@ -1,5 +1,6 @@
 //! Param values, coercion from strings and the precedence layers (docs/MODULES.md):
-//! module default < profile override < pipeline node params < preset < `--set`.
+//! module default < profile override < pipeline node params < preset < simple controls (control.rs)
+//! < `--set` < preview.
 use crate::manifest::{Module, ParamSpec};
 use crate::util::py_float;
 use crate::{bail_cfg, ConfigError, Result};
@@ -101,7 +102,9 @@ pub enum Source {
     Profile,
     Node,
     Preset,
+    Control,
     Set,
+    Preview,
 }
 
 impl Source {
@@ -111,7 +114,9 @@ impl Source {
             Source::Profile => "profile",
             Source::Node => "pipeline",
             Source::Preset => "preset",
+            Source::Control => "control",
             Source::Set => "set",
+            Source::Preview => "preview",
         }
     }
 }

@@ -100,6 +100,7 @@ bin/loom pipeline local/pipelines/myrig.toml --input bag=data/in/my_rig_bag --en
 Common flags: `--profile auto|rtx4060|vram12|vram16|rtx4090`, `--select <category>=<module>`,
 `--set <node>.<param>=<value>`, `--preset <name>`, `--enable <optional node>`,
 `--disable <node>` (one that is on by default), `--name <run>`, `--from <node>` (resume),
+`--control quality=draft|standard|sharp`, `--control size=small|normal|large`, `--preview` (short training on small pictures),
 `--fresh` (do not reuse steps an earlier run finished with the same settings), `--dry-run` (print wiring and params only).
 
 Each run writes `data/out/<run>/run.json` (exact settings, git commit, node states) and each
@@ -113,6 +114,11 @@ record, stopping".
 command line, which `bin/loom` runs). The GitHub Releases have it prebuilt: download the tarball, unpack, run
 `./setup.sh`, then `bin/loom-studio`. From source: `cd app && cargo build --release &&
 ./target/release/loom-studio`. See `app/README.md`.
+
+**Result** in New run has the simple choices: Quality and, where the trainer supports it, File size. **Quick
+preview** trains only briefly on small pictures, to see whether a recording works before the long run. When it is
+done, **Make the full version** in Runs starts the same settings with full training; the steps before training are
+not done again, so keep the preview's folder.
 
 **Memory**, above Start run, says whether the memory free now is enough: pictures at full size, smaller ones, or a run
 that may stop, with how much more to free. It is worked out from a video or a COLMAP folder; for other
