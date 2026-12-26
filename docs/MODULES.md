@@ -123,7 +123,8 @@ activate = "${THREEDGRUT_DIR}/.venv/bin/activate"   # sourced before the entry (
 ```
 
 A platform's `device` says what it runs on. `--platform auto` (the default) takes the `cuda`
-platform when `nvidia-smi` finds a GPU and the `cpu` one otherwise; `[defaults] platform = "cpu"` in
+platform when `nvidia-smi` finds a GPU that CUDA 13 supports (compute capability 7.5: GTX 16 / RTX 20 series, or
+newer) and the `cpu` one otherwise; `[defaults] platform = "cpu"` in
 `config/local.toml` fixes it for a machine. `auto` profiles follow the platform. A module whose
 `device` or `os` does not fit is greyed out in the app and refused by the runner; when a pipeline only
 suggests it (`[select]`), the first module of its category that fits takes its place. Scripts that

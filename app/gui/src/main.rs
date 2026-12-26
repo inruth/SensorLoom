@@ -149,6 +149,12 @@ impl Shared {
     pub fn gpu_known(&self) -> bool {
         self.gpu.lock().unwrap().is_some()
     }
+    /// There is a GPU, and CUDA 13 supports it.
+    pub fn gpu_usable(&self) -> bool {
+        let line = self.gpu_line();
+        !line.is_empty() && !util::GpuInfo::parse(&line).too_old()
+    }
+
     pub fn gpu_line(&self) -> String {
         self.gpu.lock().unwrap().clone().unwrap_or_default()
     }

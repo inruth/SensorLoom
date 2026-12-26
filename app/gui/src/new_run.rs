@@ -286,7 +286,7 @@ impl NewRun {
     fn hardware(&mut self, sh: &Shared) {
         if self.platform == "auto" && sh.gpu_known() {
             // the last choice of "Run on" holds; a GPU that is gone since then does not
-            let kept = sh.run_on.as_deref().filter(|d| *d == "cpu" || !sh.gpu_line().is_empty());
+            let kept = sh.run_on.as_deref().filter(|d| *d == "cpu" || sh.gpu_usable());
             let kept = kept.and_then(|d| sh.mods.in_category("platform").find(|m| m.device.as_deref() == Some(d)));
             if let Some(m) = kept.or_else(|| loom_core::context::pick_platform(&sh.mods, "auto", &|| sh.gpu_line()).ok()) {
                 self.platform = short(&m.id).to_string();
@@ -606,7 +606,7 @@ impl NewRun {
         egui::Grid::new("hw").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
             ui.label("Device");
             ui.horizontal(|ui| {
-                let no_gpu = sh.gpu_known() && sh.gpu_line().is_empty();
+                let no_gpu = sh.gpu_known() && !sh.gpu_usable();
                 let mut switched = false;
                 let mut ps: Vec<_> = sh.mods.in_category("platform").cloned().collect();
                 ps.sort_by_key(|m| m.device.as_deref() == Some("cpu"));
@@ -620,7 +620,11 @@ impl NewRun {
                         (_, false) => m.name.clone(),
                     };
                     let r = ui.add_enabled(usable, egui::RadioButton::new(self.platform == short(&m.id), label));
-                    let r = r.on_hover_text(&m.description).on_disabled_hover_text("no NVIDIA GPU found (nvidia-smi)");
+                    let r = r.on_hover_text(&m.description).on_disabled_hover_text(if sh.gpu_line().is_empty() {
+                        "no NVIDIA GPU found (nvidia-smi)"
+                    } else {
+                        "this GPU is too old for CUDA 13"
+                    });
                     if r.clicked() && self.platform != short(&m.id) {
                         self.platform = short(&m.id).to_string();
                         sh.remember_run_on(m.device.as_deref().unwrap_or("cuda"));
@@ -631,6 +635,7 @@ impl NewRun {
                 ui.label(
                     RichText::new(match (self.device(sh) == "cpu", gpu.is_empty()) {
                         (true, true) => "no NVIDIA GPU found: smaller pictures and a lighter splat".to_string(),
+                        (true, false) if no_gpu => format!("{gpu} is too old (GTX 16 / RTX 20 series or newer): smaller pictures and a lighter splat"),
                         (true, false) => "much slower than the GPU, with smaller pictures and a lighter splat".to_string(),
                         (false, _) => gpu,
                     })

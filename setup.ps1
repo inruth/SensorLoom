@@ -66,10 +66,18 @@ $opts = @(); if ($Cpu) { $opts += '-Cpu' }; if ($Rig) { $opts += '-Rig' }; if ($
 WriteText (Join-Path $Root 'config\setup-options') ($opts -join ' ')
 
 Step 'Checking the basics'
-$gpu = ''
+$gpu = ''; $oldGpu = $false
 if (-not $Cpu) {
   if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) { $gpu = (& nvidia-smi --query-gpu=name,compute_cap --format=csv,noheader | Select-Object -First 1) }
-  if ($gpu) { Write-Host "GPU: $gpu" } else { Write-Host 'No NVIDIA GPU found (nvidia-smi): setting up for the CPU.'; $Cpu = $true }
+  $cap = [version]'0.0'
+  if ($gpu -and [version]::TryParse(($gpu -split ',')[-1].Trim(), [ref]$cap) -and $cap -lt [version]'7.5') {
+    Write-Host "$gpu is too old for CUDA 13 (it needs a GTX 16 / RTX 20 series card or newer): setting up for the CPU."
+    $Cpu = $true; $oldGpu = $true
+  } elseif ($gpu) {
+    Write-Host "GPU: $gpu"
+    $driver = (& nvidia-smi --query-gpu=driver_version --format=csv,noheader | Select-Object -First 1)
+    if ($driver -match '^\s*(\d+)\.' -and [int]$Matches[1] -lt 580) { Write-Host "note: NVIDIA driver $driver is too old for CUDA 13: training needs 580 or newer. Update it, then restart the computer." }
+  } else { Write-Host 'No NVIDIA GPU found (nvidia-smi): setting up for the CPU.'; $Cpu = $true }
 }
 if ($SelfContained) {
   # its own uv, also when this user has one: the same on every machine
@@ -156,7 +164,7 @@ if ($SelfContained -or -not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) 
 # ---- config\local.toml for what is not in its usual place
 $toml = @()
 $envs = @()
-if ($Cpu -and (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) { $toml += '[defaults]', 'platform = "cpu"', '' }   # a choice the runner has to know about
+if ($Cpu -and -not $oldGpu -and (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) { $toml += '[defaults]', 'platform = "cpu"', '' }   # a choice the runner has to know about
 if ($paths) { $envs += ('PATH = "' + (($paths | ForEach-Object { Slash $_ }) -join ';') + ';${PATH}"') }
 if ($SelfContained) { $envs += "TORCH_HOME = `"$(Slash (Join-Path $Tools 'torch'))`"" }
 if ($envs) { $toml += @('[env]') + $envs + '' }

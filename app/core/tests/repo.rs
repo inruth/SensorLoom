@@ -291,6 +291,9 @@ fn platform_follows_the_machine() {
     if !root().join("config/local.toml").exists() {
         let pick = |line: &str| pick_platform(&mods, "auto", &|| line.to_string()).unwrap().id.clone();
         assert_eq!(pick("NVIDIA GeForce RTX 3060, 12288, 8.6"), "platform.cuda13");
+        assert_eq!(pick("NVIDIA GeForce RTX 5090, 32607, 12.0"), "platform.cuda13");
+        assert_eq!(pick("NVIDIA GeForce GTX 1650, 4096, 7.5"), "platform.cuda13");
+        assert_eq!(pick("NVIDIA GeForce GTX 1080 Ti, 11264, 6.1"), "platform.cpu"); // CUDA 13 dropped it
         assert_eq!(pick(""), "platform.cpu");
     }
     let ctx = loom_core::Context::with_gpu(&mods, "cpu", "auto", &String::new).unwrap();

@@ -104,7 +104,7 @@ pub fn pick_profile<'a>(mods: &'a Modules, want: &str, gpu: &dyn Fn() -> String)
     }
 }
 
-/// Pick the platform: by name, or `auto` = the GPU's if nvidia-smi finds one, else the CPU's.
+/// Pick the platform: by name, or `auto` = the GPU's if nvidia-smi finds one that CUDA 13 supports, else the CPU's.
 pub fn pick_platform<'a>(mods: &'a Modules, want: &str, gpu: &dyn Fn() -> String) -> Result<&'a Module> {
     if want != "auto" {
         return mods.get(want, Some("platform"));
@@ -116,7 +116,8 @@ pub fn pick_platform<'a>(mods: &'a Modules, want: &str, gpu: &dyn Fn() -> String
             return mods.get(p, Some("platform"));
         }
     }
-    let device = if gpu().trim().is_empty() { "cpu" } else { "cuda" };
+    let line = gpu();
+    let device = if line.trim().is_empty() || GpuInfo::parse(&line).too_old() { "cpu" } else { "cuda" };
     match mods.in_category("platform").find(|m| m.device.as_deref() == Some(device)) {
         Some(m) => Ok(m),
         None => bail_cfg!("no platform module for device {device}"),
@@ -163,6 +164,10 @@ impl Context {
         let profile = profile.clone();
         let auto_note = auto.then(|| {
             if device == "cpu" {
+                let g = GpuInfo::parse(&line());
+                if g.too_old() {
+                    return format!("GPU \"{}\" is too old for CUDA 13 -> {}, {}", g.name, platform.id, profile.id);
+                }
                 return format!("no GPU -> {}, {}", platform.id, profile.id);
             }
             let g = GpuInfo::parse(&line());

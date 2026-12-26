@@ -64,10 +64,18 @@ if [ "$cpu" = 0 ] && ! nvidia-smi >/dev/null 2>&1; then
   echo "No NVIDIA GPU found (nvidia-smi): setting up for the CPU. With a GPU, install its driver and run this again."
   cpu=1
 fi
+old_gpu=0
+if [ "$cpu" = 0 ]; then
+  cap="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -1)"
+  if [[ "$cap" =~ ^[0-9]+\.[0-9]+$ ]] && [ "$(printf '%s\n' "$cap" 7.5 | sort -V | head -1)" != 7.5 ]; then
+    echo "$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1) is too old for CUDA 13 (it needs a GTX 16 / RTX 20 series card or newer): setting up for the CPU."
+    cpu=1; old_gpu=1
+  fi
+fi
 if [ "$cpu" = 1 ]; then
-  [ "$do_grut" = 0 ] || fail "--3dgut needs an NVIDIA GPU"
-  # with a GPU here, --cpu is a choice the runner has to know about
-  ! nvidia-smi >/dev/null 2>&1 || local_lines+=("[defaults]" 'platform = "cpu"')
+  [ "$do_grut" = 0 ] || fail "--3dgut needs an NVIDIA GPU (GTX 16 / RTX 20 series or newer)"
+  # with a GPU here, --cpu is a choice the runner has to know about (it sees by itself that one is too old)
+  [ "$old_gpu" = 1 ] || ! nvidia-smi >/dev/null 2>&1 || local_lines+=("[defaults]" 'platform = "cpu"')
   TORCH_BUILD=cpu
 else
 gpu="$(nvidia-smi --query-gpu=name,compute_cap --format=csv,noheader | head -1)"

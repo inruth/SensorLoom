@@ -12,6 +12,8 @@ ARGS=(--config-name "apps/${LOOM_P_CONFIG}.yaml" path="$WORK" out_dir="$MODEL" e
 if [[ -n "${LOOM_IN_INIT:-}" ]]; then
   ARGS+=(initialization=fused_point_cloud initialization.fused_point_cloud_path="$LOOM_IN_INIT")
 fi
+# 3dgrut starts 24 loader processes whatever the processor: too many for most computers
+cores="$(nproc)"; ARGS+=(num_workers="$((cores < 8 ? cores : 8))")
 # shellcheck disable=SC2206
 [[ -n "$LOOM_P_EXTRA_ARGS" ]] && ARGS+=($LOOM_P_EXTRA_ARGS)
 echo "train.py ${ARGS[*]}"

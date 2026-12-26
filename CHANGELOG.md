@@ -7,11 +7,14 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
 
 - **RTX 50 series**: Inria 3DGS and gsplat are checked to compile for these cards (CUDA 13), and `--profile auto`
   picks settings by their memory, up to the 32 GB of an RTX 5090. `./setup.sh` says when the NVIDIA driver is too old for CUDA 13.
+- **Older NVIDIA cards** (GTX 10 series and before), which CUDA 13 no longer supports: setup and new runs use the
+  processor and say so, instead of failing. `setup.ps1` also says when the NVIDIA driver is too old, like `setup.sh`.
 - **Lining up the pictures of a video (COLMAP) is faster**: 38 to 46 % less time in the mapping step on 114 to 575
   pictures, with every picture placed and the same reprojection error. `--set sfm.mapping=thorough` brings back the
   old way.
 - The mapping step shows its progress (pictures placed). COLMAP's "Linear solver failure" and "Matrix not positive
   definite" warnings, which are normal and looked like an error, are summed up in one line.
+- 3DGUT starts at most 8 processes that load pictures, instead of 24 on every computer.
 - A retry that fails for another reason is no longer reported as out of memory.
 - Fixed gsplat training stopping with "Ninja is required" (or "cannot import name 'csrc'") on computers without a
   system-wide ninja: the one `./setup.sh` installs is now found. Setup also compiles gsplat's CUDA code right away,

@@ -147,6 +147,12 @@ impl GpuInfo {
         }
         GpuInfo { name: line.to_string(), vram_mib: None, arch: None }
     }
+
+    /// CUDA 13 dropped the cards before compute capability 7.5 (GTX 10xx and older): nothing can be compiled for them.
+    pub fn too_old(&self) -> bool {
+        let Some((major, minor)) = self.arch.as_deref().and_then(|a| a.split_once('.')) else { return false };
+        matches!((major.parse::<u32>(), minor.parse::<u32>()), (Ok(x), Ok(y)) if (x, y) < (7, 5))
+    }
 }
 
 /// Strip ANSI escape sequences (colours, cursor moves) as the runner does before matching.
