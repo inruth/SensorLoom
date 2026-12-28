@@ -322,6 +322,8 @@ pub struct PipeOption {
     pub id: String,
     pub label: String,
     pub help: String,
+    /// what it makes, e.g. "Mesh (.glb)": offered under To instead of as a checkbox
+    pub output: Option<String>,
     pub enable: Vec<String>,
     /// (node, param, value as text)
     pub set: Vec<(String, String, String)>,
@@ -332,6 +334,7 @@ pub struct PipeOption {
 #[derive(Debug, Clone, Default)]
 pub struct Menu {
     pub from: String,
+    /// the output the pipeline always makes
     pub to: String,
     pub setup: String,
     pub help: String,
@@ -427,11 +430,20 @@ impl Pipeline {
                 label: s(&o, "label").unwrap_or_else(|| id.clone()),
                 id,
                 help: s(&o, "help").unwrap_or_default(),
+                output: s(&o, "output"),
                 enable: o.get("enable").and_then(Value::as_array).map(|a| a.iter().map(value_str).collect()).unwrap_or_default(),
                 set,
             });
         }
-        for o in &options {
+        for (i, o) in options.iter().enumerate() {
+            if let Some(out) = &o.output {
+                if o.enable.is_empty() {
+                    bail_cfg!("option {}: output {out:?} needs a step to enable", o.id);
+                }
+                if options[..i].iter().any(|p| p.output == o.output) {
+                    bail_cfg!("option {}: output {out:?} is there twice", o.id);
+                }
+            }
             for e in &o.enable {
                 if !nodes.iter().any(|n| &n.id == e && n.optional) {
                     bail_cfg!("option {}: enable {e:?} is not an optional node", o.id);
@@ -453,6 +465,32 @@ impl Pipeline {
             select,
             nodes,
         })
+    }
+
+    /// The output it always makes; None when all of them are a choice (converters of a splat).
+    /// "Splat" is the older name of "Splat (.ply)", and what a pipeline without `[menu]` makes.
+    pub fn always(&self) -> Option<String> {
+        match self.menu.to.as_str() {
+            "" if self.options.iter().any(|o| o.output.is_some()) => None,
+            "" | "Splat" => Some("Splat (.ply)".into()),
+            to => Some(to.into()),
+        }
+    }
+
+    /// Everything it can make: what it always makes, then the outputs of its options.
+    pub fn outputs(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.always().into_iter().collect();
+        for o in self.options.iter().filter_map(|o| o.output.as_ref()) {
+            if !v.contains(o) {
+                v.push(o.clone());
+            }
+        }
+        v
+    }
+
+    /// Has a training step, the only thing a quick preview shortens.
+    pub fn trains(&self) -> bool {
+        self.nodes.iter().any(|n| n.slot.as_deref() == Some("trainers") || n.module.as_deref().is_some_and(|m| m.starts_with("trainers.")))
     }
 
     pub fn stem(&self) -> String {

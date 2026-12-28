@@ -7,7 +7,7 @@ description = "Frames from one camera topic of any bag, COLMAP poses, one traine
 
 [menu]                   # Sensorloom Studio New run: From -> To -> Setup
 from  = "Sensor rig"
-to    = "Splat"
+to    = "Splat (.ply)"
 setup = "One camera, no LiDAR (COLMAP poses)"
 help  = "uses only the camera topic for now (COLMAP poses); IMU / GPS not used yet"
 order = 4
@@ -95,13 +95,13 @@ inputs   = { splat = "train.splat", size = "mesh.place" }
 
 [[option]]
 id     = "mesh"
-label  = "Also make a collision mesh (.glb)"
+output = "Mesh (.glb)"
 help   = "a simple surface that fits the splat, for collisions, floors and clicking in Unity and other 3D programs. A video has no real size: enter how high the camera was carried under Advanced, mesh, camera_height"
 enable = ["mesh"]
 
 [[option]]
 id     = "sog"
-label  = "Also make a small web copy (.sog)"
+output = "Web splat (.sog)"
 help   = "the same splat, many times smaller, for showing it on a web page (PlayCanvas, SuperSplat). The .ply stays as it is"
 enable = ["sog"]
 

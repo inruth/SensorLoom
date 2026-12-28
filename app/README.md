@@ -93,8 +93,9 @@ Linux: `rustup target add x86_64-pc-windows-msvc`, then
   background at startup; the tab shows ⚠ and a count when something is missing, and a fresh repo
   (no runs yet) opens on it. New run warns when the plan uses a step that is not set up.
 - **New run**: *What to make*: **From** (the recording: video file, photos with
-  camera poses, sensor rig) → **To** (splat) → **Setup** (the camera or rig: a pipeline, or a pipeline
-  with a camera preset, e.g. GoPro Wide under Video file). The lists
+  camera poses, sensor rig; or a splat, `.sog` or `.glb` to convert) → **To** (splat, mesh, web splat; **+** adds one
+  more, **✖** takes one away) → **Setup** (the camera or rig: a pipeline, or a pipeline
+  with a camera preset, e.g. GoPro Wide under Video file; hidden when there is only one). The lists
   come from the `[menu]` tables of `pipelines/*.toml` and `pipelines/presets/*.toml` (and the same
   folders under `local/`), so a new rig or camera shows up by adding its file. Then external inputs
   (type a path, *Choose file…* / *Choose folder…* with the desktop's own dialog through `zenity`
@@ -102,12 +103,16 @@ Linux: `rustup target add x86_64-pc-windows-msvc`, then
   reason); one module per slot (e.g. trainer); reconstruction options. **Advanced** (folded, opens
   by itself when something in it is edited): optional nodes (checkbox) and per-node params with
   source labels and *reset*. Switching the trainer drops edits of params the new trainer does not have.
-- **Runs**: list with state; per run: settings, git commit, GPU, timing; the splats it made, each
-  with **Open in SuperSplat**, *Show file* and *copy path*; node table with state, stage, progress
-  bar, time, metrics, errors; log of the running (or a clicked) node. *Open in SuperSplat* serves
-  that one file from 127.0.0.1 (random port, this machine only, while the app is open) and opens
-  `https://superspl.at/editor?load=<that URL>` in the default browser. Chrome may ask once to let
+- **Runs**: list with state; per run: settings, git commit, GPU, timing; the splats (`.ply`,
+  `.sog`) and meshes (`.glb`) it made, each with **Open in viewer**, **Open in SuperSplat** (splats only), *Show file* and
+  *copy path*; node table with state, stage, progress
+  bar, time, metrics, errors; log of the running (or a clicked) node. *Open in viewer* shows the file in the default browser
+  with the app's own page (`gui/viewer/`, drawn with PlayCanvas), which is built in and works without internet. The page
+  starts where one of the pictures was taken. The mesh or splat of the same run, and the file a result was converted from, are
+  listed there too: tick them to compare; they are scaled to fit. *Open in SuperSplat* opens
+  `https://superspl.at/editor?load=<URL of the file>`. Chrome may ask once to let
   the page reach this computer; if a browser blocks it, drag the file from *Show file* into the page.
+  Both read the files from 127.0.0.1 (random port and address, this machine only, while the app is open).
 - **Compare** (in Runs, *⇆ Compare*): tick runs in the list; their settings and headline scores
   side by side, best value per row in green: held-out PSNR / SSIM / LPIPS, training-view PSNR,
   beside-the-path PSNR and ghost share before and after cleanup, SfM images registered, map and
@@ -147,9 +152,8 @@ a `runner` field.
 
 - eframe/egui are pinned to 0.35 because the installed toolchain is rustc 1.92 (egui ≥ 0.36
   needs 1.95). Bumping later is a version change in `gui/Cargo.toml` plus minor API fixes.
-- Not in the app yet: running a single module (use `loom-cli run`), a native file dialog, a
-  splat viewer (open `splat.ply` in SuperSplat), queueing several runs on one GPU, remote
-  machines.
+- Not in the app yet: running a single module (use `loom-cli run`), a native file dialog,
+  queueing several runs on one GPU, remote machines.
 
 Checks without a desktop screenshot tool: `LOOM_STUDIO_TAB=new LOOM_STUDIO_SCREENSHOT=out.ppm
 loom-studio` opens New run, writes the window to `out.ppm` after a few frames and quits.

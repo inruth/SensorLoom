@@ -267,3 +267,30 @@ def test_takes_the_size_of_the_mesh(tmp_path):
     assert np.allclose(np.sort(big.xyz, 0), np.sort(plain.xyz, 0) * 2.5, atol=0.02 * np.abs(big.xyz).max(0))
     assert np.allclose(np.median(big.scale, 0), np.median(plain.scale, 0) + np.log(2.5), atol=0.05)
     assert np.allclose(np.sort(big.opacity), np.sort(plain.opacity), atol=0.01)
+
+
+def test_files_that_are_not_splats(tmp_path):
+    """One plain line each, from the library and from the step."""
+    whole = open(write_ply(tmp_path / 'whole.ply', columns(50, 0)), 'rb').read()
+    c = columns(50, 0)
+    write_ply(tmp_path / 'cloud.ply', {k: c[k] for k in 'xyz'})
+    write_ply(tmp_path / 'grey.ply', {k: v for k, v in c.items() if not k.startswith('f_dc')})
+    write_ply(tmp_path / 'none.ply', {k: v[:0] for k, v in c.items()})
+    write_ply(tmp_path / 'packed.ply', {'x': c['x'], 'packed_position': c['x']})
+    (tmp_path / 'text.ply').write_bytes(b'hello')
+    (tmp_path / 'empty.ply').write_bytes(b'')
+    (tmp_path / 'cut.ply').write_bytes(whole[:-100])
+    (tmp_path / 'head.ply').write_bytes(whole[:60])
+    (tmp_path / 'type.ply').write_bytes(whole.replace(b'property float x', b'property thing x'))
+    (tmp_path / 'other.ply').write_bytes(whole.replace(b'element vertex', b'element corner'))
+    damaged = {k: 'not a .ply file, or a damaged one' for k in ('text', 'empty', 'cut', 'head', 'type')}
+    lacking = {'cloud': 'may be a point cloud', 'grey': 'no colours', 'none': 'no Gaussians', 'other': 'no Gaussians', 'packed': 'a compressed .ply'}
+    for name, why in (damaged | lacking).items():
+        with pytest.raises(SystemExit, match=f'^{name}.ply: .*{why}'):
+            loom_sog.read_ply(str(tmp_path / f'{name}.ply'))
+    write_ply(tmp_path / 'odd.ply', c | {'f_rest_0': c['x']})
+    for name, why in (('cloud', 'point cloud'), ('odd', '1 f_rest values')):
+        env = os.environ | {'LOOM_IN_SPLAT': str(tmp_path / f'{name}.ply'), 'LOOM_OUT': str(tmp_path), 'LOOM_P_SH_DEGREE': '3', 'LOOM_P_VERSION': '2'}
+        env |= {'LOOM_DEVICE': 'cpu', 'CUDA_VISIBLE_DEVICES': '', 'PYTHONPATH': os.path.join(ROOT, 'lib')}
+        run = subprocess.run([sys.executable, os.path.join(STEP, 'sog.py')], env=env, capture_output=True, text=True, timeout=120)
+        assert run.returncode == 1 and why in run.stderr and 'Traceback' not in run.stderr

@@ -19,6 +19,7 @@ usage: loom list
        loom doctor [--platform P] [--profile P] [--json]
 
   loom pipeline pipelines/video_to_splat.toml --input video=data/in/clip.mp4 --select trainers=gsplat
+  loom pipeline pipelines/convert_ply.toml --input splat=my.ply --enable mesh
   loom run ingest.video --in video=data/in/clip.mp4 --out data/out/test/frames --set fps=2
 
 Param precedence: module default < profile override < pipeline node < preset < --control < --set < --preview.

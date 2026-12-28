@@ -428,3 +428,92 @@ fn the_profile_for_32_gb_is_only_used_when_chosen() {
     assert_eq!(width("auto"), ("profiles.rtx4090".into(), "1920".into()));
     assert_eq!(width("vram32"), ("profiles.vram32".into(), "2560".into()));
 }
+
+/// Placeholder files of the converters' input kinds.
+fn convert(name: &str, enable: &[&str], disable: &[&str]) -> Request {
+    let (input, file, head) = match name {
+        "convert_ply.toml" => ("splat", "loom_core_test_c.ply", "ply\n"),
+        "convert_sog.toml" => ("sog", "loom_core_test_c.sog", "PK"),
+        _ => ("mesh_file", "loom_core_test_c.glb", "glTF"),
+    };
+    let f = std::env::temp_dir().join(file);
+    std::fs::write(&f, head).unwrap();
+    Request {
+        inputs: [(input.to_string(), f.display().to_string())].into_iter().collect(),
+        disable: disable.iter().map(|s| s.to_string()).collect(),
+        ..req(name, &[], &[], enable)
+    }
+}
+
+/// (step, its input names) of every step that runs.
+fn steps(r: &Request) -> loom_core::Result<Vec<String>> {
+    let p = plan_with_gpu(&Modules::load(&root()).unwrap(), r, &|| "RTX 4060".into())?;
+    Ok(p.nodes.iter().filter_map(|n| Some(format!("{}({})", n.id, n.job.as_ref()?.inputs.keys().cloned().collect::<Vec<_>>().join(" ")))).collect())
+}
+
+#[test]
+fn converters_make_what_is_chosen() {
+    let run = |name: &str, on: &[&str], off: &[&str]| steps(&convert(name, on, off)).unwrap();
+    assert_eq!(run("convert_ply.toml", &[], &[]), ["sog(splat)"]);
+    assert_eq!(run("convert_ply.toml", &["mesh"], &["sog"]), ["mesh(splat)"]);
+    assert_eq!(run("convert_ply.toml", &["mesh"], &[]), ["mesh(splat)", "sog(splat size)"]);
+    let e = steps(&convert("convert_ply.toml", &[], &["sog"])).unwrap_err().0;
+    assert!(e.contains("nothing would be made") && e.contains("--enable mesh or --enable sog"), "{e}");
+    assert_eq!(run("convert_sog.toml", &[], &[]), ["splat(sog)"]);
+    assert_eq!(run("convert_sog.toml", &["mesh"], &[]), ["splat(sog)", "mesh(splat)"]);
+    assert_eq!(run("convert_glb.toml", &[], &[]), ["splat(mesh)"]);
+    assert_eq!(run("convert_glb.toml", &["sog"], &[]), ["splat(mesh)", "sog(splat)"]);
+
+    // the cameras are optional, but checked when given
+    let d = std::env::temp_dir().join(format!("loom_core_test_cams_{}", std::process::id()));
+    std::fs::create_dir_all(d.join("images")).unwrap();
+    let mut r = convert("convert_ply.toml", &["mesh"], &["sog"]);
+    r.inputs.insert("cameras".into(), d.display().to_string());
+    assert!(steps(&r).unwrap_err().0.starts_with("input cameras: "));
+    std::fs::create_dir_all(d.join("sparse/0")).unwrap();
+    std::fs::write(d.join("sparse/0/cameras.txt"), "").unwrap();
+    assert_eq!(steps(&r).unwrap(), ["mesh(splat cameras)"]);
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+#[test]
+fn outputs_of_the_pipelines() {
+    use loom_core::Pipeline;
+    let all = ["Splat (.ply)", "Mesh (.glb)", "Web splat (.sog)"];
+    let mut froms = vec![];
+    for p in Pipeline::list(&root()).iter().filter(|p| p.starts_with(root().join("pipelines"))) {
+        let pl = Pipeline::load(p).unwrap();
+        froms.push((pl.menu.order, pl.stem()));
+        match pl.stem().as_str() {
+            "convert_ply" => assert_eq!((pl.always(), pl.outputs()), (None, vec![all[2].to_string(), all[1].to_string()])),
+            "convert_sog" => assert_eq!(pl.outputs(), all[..2]),
+            "convert_glb" => assert_eq!(pl.outputs(), [all[0], all[2]]),
+            x if x.ends_with("_to_splat") => assert_eq!((pl.always().as_deref(), pl.outputs()), (Some(all[0]), all.map(String::from).to_vec())),
+            _ => assert_eq!(pl.outputs(), std::slice::from_ref(&pl.menu.to)),
+        }
+        assert_eq!(pl.trains(), pl.stem().ends_with("_to_splat"), "{}", pl.stem());
+    }
+    froms.sort();
+    assert!(froms[froms.len() - 3..].iter().all(|(_, s)| s.starts_with("convert_")), "after the recordings");
+    // runs from before To had several rows
+    let old = steps(&req("video_to_splat.toml", &[("trainers", "gsplat")], &[], &["mesh", "sog"])).unwrap();
+    assert!(old.contains(&"mesh(splat cameras)".into()) && old.contains(&"sog(splat size)".into()), "{old:?}");
+}
+
+#[test]
+fn pipelines_without_a_menu_or_with_a_wrong_output() {
+    let f = std::env::temp_dir().join(format!("loom_core_test_out_{}.toml", std::process::id()));
+    let load = |t: &str| {
+        std::fs::write(&f, t).unwrap();
+        loom_core::Pipeline::load(&f)
+    };
+    let node = "[[node]]\nid = \"a\"\nmodule = \"x.y\"\noptional = true\n[[option]]\nid = \"a\"\n";
+    assert_eq!(load("").unwrap().always().as_deref(), Some("Splat (.ply)"));
+    let plain = load(&format!("[menu]\nto = \"Splat\"\n{node}enable = [\"a\"]\n")).unwrap();
+    assert_eq!((plain.options[0].output.clone(), plain.outputs()), (None, vec!["Splat (.ply)".to_string()]));
+    let e = load(&format!("{node}output = \"Thing\"\n")).unwrap_err().0;
+    assert!(e.contains("needs a step"), "{e}");
+    let e = load(&format!("{node}enable = [\"a\"]\noutput = \"T\"\n[[option]]\nid = \"b\"\nenable = [\"a\"]\noutput = \"T\"\n")).unwrap_err().0;
+    assert!(e.contains("twice"), "{e}");
+    std::fs::remove_file(&f).unwrap();
+}

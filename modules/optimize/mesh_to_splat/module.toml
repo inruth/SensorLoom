@@ -1,0 +1,21 @@
+[module]
+id          = "optimize.mesh_to_splat"
+name        = "Splat from a mesh (.glb)"
+category    = "optimize"
+select      = "many"
+description = "Covers the surface of a .glb mesh with flat, opaque Gaussians in its colours (vertex colours, base colour and base colour texture), so that it can be shown and edited as a splat. It looks as the mesh does without lights: no reflections, and no finer than the number of Gaussians allows."
+
+[check]                  # what `loom doctor` and Sensorloom Studio's Setup screen verify
+imports = { gs = ["torch", "PIL"] }
+hint    = "Install in the Setup tab, or ./setup.sh (Windows: setup.ps1)."
+
+[entries.main]
+run     = "splat.py"
+runtime = "gs"
+inputs  = { mesh = "mesh_glb" }
+outputs = { splat = { type = "splat_ply", path = "splat.ply" } }
+
+[params.gaussians]
+type = "int"
+default = 500000
+help = "About how many Gaussians cover the surface. More = finer colours and edges, larger file (about 70 MB per million)."

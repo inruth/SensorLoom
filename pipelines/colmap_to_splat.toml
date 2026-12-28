@@ -7,7 +7,7 @@ description = "Photos with camera poses already solved (images/ + sparse/0), one
 
 [menu]                   # Sensorloom Studio New run: From -> To -> Setup
 from  = "Photos with camera poses (COLMAP)"
-to    = "Splat"
+to    = "Splat (.ply)"
 setup = "Any COLMAP model"
 help  = "a folder with images/ and sparse/0 (cameras, images, points3D), e.g. data/in/sample-tree"
 order = 2
@@ -83,13 +83,13 @@ inputs   = { splat = "train.splat", size = "mesh.place" }
 
 [[option]]
 id     = "mesh"
-label  = "Also make a collision mesh (.glb)"
+output = "Mesh (.glb)"
 help   = "a simple surface that fits the splat, for collisions, floors and clicking in Unity and other 3D programs. A video has no real size: enter how high the camera was carried under Advanced, mesh, camera_height"
 enable = ["mesh"]
 
 [[option]]
 id     = "sog"
-label  = "Also make a small web copy (.sog)"
+output = "Web splat (.sog)"
 help   = "the same splat, many times smaller, for showing it on a web page (PlayCanvas, SuperSplat). The .ply stays as it is"
 enable = ["sog"]
 

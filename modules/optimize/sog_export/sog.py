@@ -15,7 +15,10 @@ if os.path.exists(out + '.part'):  # of a run that was killed
     os.remove(out + '.part')
 
 loom.stage('load')
-splat = loom_sog.read_ply(src, int(E['LOOM_P_SH_DEGREE']))
+try:
+    splat = loom_sog.read_ply(src, int(E['LOOM_P_SH_DEGREE']))
+except ValueError as e:
+    raise SystemExit(str(e)) from None
 n = len(splat.xyz)
 print(f'{n:,} Gaussians, SH degree {splat.degree}, on {DEVICE}')
 if splat.dropped:

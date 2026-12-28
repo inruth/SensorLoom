@@ -56,8 +56,8 @@ smaller pictures and lighter splats. No Rust and no 3DGS background needed.
 3. Start **Sensorloom Studio** from the app menu or Start menu.
 4. **New run**: From *Photos with camera poses (COLMAP)*, *Choose folder…*
    `data/in/sample-tree`, **Start run**.
-5. **Runs** shows each step's progress and log. When it is done, **Open in SuperSplat** shows
-   the result in your browser.
+5. **Runs** shows each step's progress and log. When it is done, **Open in viewer** shows
+   the result in your browser, also without internet; **Open in SuperSplat** opens it for editing.
 
 ![A held-out sample photo (left) next to the 3DGUT render from the same camera (right)](docs/img/sample-heldout.jpg)
 
@@ -66,6 +66,9 @@ camera. Scores for all three trainers: [docs/GUIDE.md](docs/GUIDE.md#sample-resu
 
 Then try your own: From *Video file*, choose a video, Start run. Walk slowly around the subject
 while filming; 1-3 minutes of video is plenty.
+
+**To** says what the run makes: a splat (`.ply`), a small web splat (`.sog`), a mesh (`.glb`), or several with **+**. A
+`.ply`, `.sog` or `.glb` you already have can be converted: choose it in From.
 
 A **headset capture** works too: choose its `.zip` under the headset option in From, which names the
 recordings it reads. The headset's own poses and depth are used, so COLMAP is not needed. Turn your

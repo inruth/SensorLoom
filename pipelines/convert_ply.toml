@@ -1,0 +1,44 @@
+# A splat that is there already (.ply) -> a small web copy (.sog), a mesh (.glb), or both. No training.
+#   bin/loom pipeline pipelines/convert_ply.toml --input splat=my.ply [--enable mesh] [--disable sog]
+#       [--input cameras=<the dataset it was trained on>]
+name        = "Convert a splat (.ply)"
+description = "Makes a web splat (.sog), a mesh (.glb) or both from a splat."
+
+[menu]                   # no `to`: every output is a choice
+from  = "Splat (.ply)"
+setup = "Any splat"
+help  = "a trained splat, from here or from another program"
+order = 10
+
+[inputs]
+splat   = { type = "splat_ply", help = "the splat, e.g. data/out/<run>/train/splat.ply" }
+cameras = { type = "colmap_dataset", optional = true, help = "for a better mesh: the photos with camera poses the splat was trained on (a folder with images/ and sparse/0)" }
+
+[select]
+platform = "auto"
+profiles = "auto"
+
+[[node]]
+id       = "mesh"
+module   = "optimize.collision_mesh"
+optional = true                      # option "mesh"
+inputs   = { splat = "$splat", cameras = "$cameras" }
+
+[[node]]
+id       = "sog"
+module   = "optimize.sog_export"
+optional = true
+enabled  = true                      # option "sog", on by default
+inputs   = { splat = "$splat", size = "mesh.place" }
+
+[[option]]
+id     = "sog"
+output = "Web splat (.sog)"
+help   = "the same splat, many times smaller, for showing it on a web page (PlayCanvas, SuperSplat)"
+enable = ["sog"]
+
+[[option]]
+id     = "mesh"
+output = "Mesh (.glb)"
+help   = "a simple surface that fits the splat, for collisions, floors and clicking in Unity and other 3D programs. Better with the cameras below. If the splat is not in metres: Advanced, mesh, scale"
+enable = ["mesh"]

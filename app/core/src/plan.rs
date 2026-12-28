@@ -281,6 +281,10 @@ pub fn plan_with_gpu(mods: &Modules, req: &Request, gpu: &dyn Fn() -> String) ->
         pn.resolved = Some(resolved);
         nodes.push(pn);
     }
+    if !nodes.is_empty() && nodes.iter().all(|n| n.state == "disabled") {
+        let steps: Vec<String> = pl.nodes.iter().map(|n| format!("--enable {}", n.id)).collect();
+        bail_cfg!("every step is switched off, so nothing would be made; use {}", steps.join(" or "));
+    }
     Ok(Plan { request: req.clone(), pipeline: pl, name, run_dir, ctx, select: sel, nodes })
 }
 

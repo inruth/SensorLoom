@@ -1,0 +1,35 @@
+# A mesh (.glb) -> a splat (.ply) that looks like it and, if wanted, a web splat (.sog). No training.
+#   bin/loom pipeline pipelines/convert_glb.toml --input mesh_file=my.glb [--enable sog]
+name        = "Convert a mesh (.glb)"
+description = "Covers a mesh with Gaussians in its colours."
+
+[menu]                   # Sensorloom Studio New run: From -> To -> Setup
+from  = "Mesh (.glb)"
+to    = "Splat (.ply)"
+setup = "Any .glb"
+help  = "a .glb file, from here or from a 3D program"
+order = 12
+
+[inputs]
+mesh_file = { type = "mesh_glb", help = "the mesh, one .glb file" }
+
+[select]
+platform = "auto"
+profiles = "auto"
+
+[[node]]
+id     = "splat"
+module = "optimize.mesh_to_splat"
+inputs = { mesh = "$mesh_file" }
+
+[[node]]
+id       = "sog"
+module   = "optimize.sog_export"
+optional = true                      # option "sog"
+inputs   = { splat = "splat.splat" }
+
+[[option]]
+id     = "sog"
+output = "Web splat (.sog)"
+help   = "the same splat, many times smaller, for showing it on a web page (PlayCanvas, SuperSplat). The .ply stays as it is"
+enable = ["sog"]

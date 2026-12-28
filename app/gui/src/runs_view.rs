@@ -26,9 +26,9 @@ pub struct RunsView {
     last_log: Option<Instant>,
     /// size and modification time of the log file last read: re-read only when they change
     log_stamp: Option<(PathBuf, u64, SystemTime)>,
-    /// the selected run's splats (node, file, MB), rebuilt with the detail
-    splats: Vec<(String, PathBuf, f64)>,
-    splats_dirty: bool,
+    /// the selected run's splats and meshes, rebuilt with the detail
+    results: Vec<Made>,
+    results_dirty: bool,
     confirm_stop: bool,
     filter: String,
     /// runners started from here (resume); handed to NewRun for exit reporting
@@ -39,6 +39,24 @@ pub struct RunsView {
     compare_cache: Vec<(RunDetail, IndexMap<String, f64>)>,
     last_compare: Option<Instant>,
     pictures: Pictures,
+}
+
+/// A splat or mesh a run made.
+#[derive(Clone)]
+struct Made {
+    node: String,
+    /// type of the output: splat_ply, splat_sog or mesh_glb
+    kind: String,
+    path: PathBuf,
+    mb: f64,
+}
+
+/// What the viewer gets for `m`: the file itself first, then what it was converted from, then its counterpart in the same run,
+/// so the page can show them together. The counterpart of a splat is the mesh, of a mesh the small .sog or else the last .ply.
+fn with_counterpart(m: &Made, all: &[Made]) -> Vec<PathBuf> {
+    let last = |kind: &str| all.iter().rfind(|o| o.kind == kind);
+    let other = if m.kind == "mesh_glb" { last("splat_sog").or_else(|| last("splat_ply")) } else { last("mesh_glb") };
+    std::iter::once(m.path.clone()).chain(crate::viewer::source(&m.path)).chain(other.map(|o| o.path.clone())).collect()
 }
 
 impl Default for RunsView {
@@ -55,8 +73,8 @@ impl Default for RunsView {
             log_text: String::new(),
             last_log: None,
             log_stamp: None,
-            splats: vec![],
-            splats_dirty: true,
+            results: vec![],
+            results_dirty: true,
             confirm_stop: false,
             filter: String::new(),
             started: vec![],
@@ -281,7 +299,7 @@ impl RunsView {
         self.log_auto = true;
         self.log_text.clear();
         self.log_stamp = None;
-        self.splats_dirty = true;
+        self.results_dirty = true;
         self.confirm_stop = false;
     }
 
@@ -309,7 +327,7 @@ impl RunsView {
         if due(&self.last_detail, every) {
             self.detail = self.selected.as_ref().and_then(|d| runs::detail(d));
             self.last_detail = Some(Instant::now());
-            self.splats_dirty = true;
+            self.results_dirty = true;
             self.problem = self.detail.as_ref().and_then(|d| problem::explain(mods, d));
             // default log: the running node, else the one that failed, else the last node that ran
             if self.log_sel.is_none() || self.log_auto {
@@ -779,11 +797,11 @@ impl RunsView {
             });
         }
 
-        // the splats this run made (trainer and cleanup outputs of type splat_ply), newest step last;
+        // the splats and meshes this run made (outputs of type splat_ply, splat_sog and mesh_glb), newest step last;
         // looked up again only when the detail was re-read
-        if self.splats_dirty {
-            self.splats_dirty = false;
-            self.splats = d
+        if self.results_dirty {
+            self.results_dirty = false;
+            self.results = d
                 .nodes
                 .iter()
                 .filter(|(n, _)| matches!(s(n, "state"), "ok" | "reused"))
@@ -793,28 +811,52 @@ impl RunsView {
                         .map
                         .get(s(n, "module"))
                         .and_then(|m| m.entries.get(s(n, "entry")))
-                        .map(|e| e.outputs.values().filter(|o| o.kind == "splat_ply").map(|o| out.join(&o.path)).collect::<Vec<_>>())
+                        .map(|e| {
+                            e.outputs
+                                .values()
+                                .filter(|o| matches!(o.kind.as_str(), "splat_ply" | "splat_sog" | "mesh_glb"))
+                                .map(|o| (o.kind.clone(), out.join(&o.path)))
+                                .collect::<Vec<_>>()
+                        })
                         .unwrap_or_default()
                         .into_iter()
-                        .filter(|p| p.is_file())
-                        .map(|p| {
-                            let mb = p.metadata().map(|m| m.len() as f64 / 1e6).unwrap_or(0.0);
-                            (s(n, "id").to_string(), p, mb)
+                        .filter(|(_, p)| p.is_file())
+                        .map(|(kind, path)| {
+                            let mb = path.metadata().map(|m| m.len() as f64 / 1e6).unwrap_or(0.0);
+                            Made { node: s(n, "id").to_string(), kind, path, mb }
                         })
                         .collect::<Vec<_>>()
                 })
                 .collect();
         }
-        let splats = self.splats.clone();
-        if !splats.is_empty() {
+        let results = self.results.clone();
+        if !results.is_empty() {
             ui.add_space(4.0);
-            egui::Grid::new("splats").num_columns(4).spacing([10.0, 4.0]).show(ui, |ui| {
-                for (node, p, mb) in &splats {
-                    ui.label(RichText::new(format!("splat from {node}")).strong());
-                    ui.label(RichText::new(format!("{}  ({mb:.0} MB)", rel(&sh.root, p))).monospace().weak());
+            egui::Grid::new("results").num_columns(5).spacing([10.0, 4.0]).show(ui, |ui| {
+                for m in &results {
+                    let p = &m.path;
+                    let what = match m.kind.as_str() {
+                        "splat_sog" => "web splat (.sog)",
+                        "mesh_glb" => "mesh (.glb)",
+                        _ => "splat (.ply)",
+                    };
+                    ui.label(RichText::new(format!("{what} from {}", m.node)).strong());
+                    ui.label(RichText::new(format!("{}  ({:.0} MB)", rel(&sh.root, p), m.mb)).monospace().weak());
                     if ui
+                        .button("Open in viewer")
+                        .on_hover_text("Shows this file in your browser with the app's own viewer. Works without internet; nothing leaves this computer. The page can also show the mesh or splat of the same run with it, and the file it was converted from.")
+                        .clicked()
+                    {
+                        match crate::viewer::open_viewer(&with_counterpart(m, &results)) {
+                            Ok(()) => sh.note(format!("opening {} in your browser", rel(&sh.root, p))),
+                            Err(e) => sh.error(e),
+                        }
+                    }
+                    if m.kind == "mesh_glb" {
+                        ui.label(""); // SuperSplat shows no meshes
+                    } else if ui
                         .button("Open in SuperSplat")
-                        .on_hover_text("Opens the SuperSplat web viewer in your browser with this file (served from this computer only). If the browser blocks it, use Show file and drag the .ply into the page.")
+                        .on_hover_text("Opens the SuperSplat web viewer and editor in your browser with this file (served from this computer only). If the browser blocks it, use Show file and drag the file into the page.")
                         .clicked()
                     {
                         match crate::viewer::open_in_supersplat(p) {

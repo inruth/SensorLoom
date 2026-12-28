@@ -5,7 +5,7 @@ use crate::{rel, Shared};
 use eframe::egui::{self, RichText};
 use indexmap::IndexMap;
 use loom_core::control;
-use loom_core::manifest::Pipeline;
+use loom_core::manifest::{PipeOption, Pipeline};
 use loom_core::params::Source;
 use loom_core::plan::{plan_with_gpu, Plan, Request};
 use std::path::{Path, PathBuf};
@@ -15,7 +15,10 @@ use std::process::{Child, Command, Stdio};
 #[derive(Clone, Default)]
 struct Setup {
     from: String,
+    /// what the pipeline always makes ("" = nothing: every output is a choice)
     to: String,
+    /// everything it can make
+    outputs: Vec<String>,
     label: String,
     help: String,
     order: i64,
@@ -38,10 +41,15 @@ pub struct NewRun {
     slots: IndexMap<String, String>,
     preset: String,
     enable: Vec<String>,
+    /// steps of the pipeline as last read: Reload turns on by default only those new in the file
+    known: Vec<String>,
+    /// the outputs listed under To; those of an option follow from `enable`, so only whether the
+    /// one that is always made is listed is a choice of its own
+    outputs: Vec<String>,
     /// run every step, also those an earlier run finished with the same settings
     fresh: bool,
     /// node -> param -> text (only overridden params)
-    sets: IndexMap<String, IndexMap<String, String>>,
+    sets: Sets,
     /// simple controls: id -> choice, only those not on their default
     controls: IndexMap<String, String>,
     name: String,
@@ -65,6 +73,104 @@ pub struct NewRun {
     memory: crate::memory_view::MemoryView,
 }
 
+/// node -> param -> text
+type Sets = IndexMap<String, IndexMap<String, String>>;
+
+/// Are the option's steps on and its params set?
+fn option_on(o: &PipeOption, enable: &[String], sets: &Sets) -> bool {
+    let norm = |v: &str| match v.to_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => "true".to_string(),
+        "0" | "false" | "no" | "off" => "false".to_string(),
+        x => x.to_string(),
+    };
+    o.enable.iter().all(|e| enable.contains(e)) && o.set.iter().all(|(n, k, v)| sets.get(n).and_then(|m| m.get(k)).is_some_and(|x| norm(x) == norm(v)))
+}
+
+fn set_option(pl: &Pipeline, i: usize, on: bool, enable: &mut Vec<String>, sets: &mut Sets) {
+    let o = &pl.options[i];
+    // two options can share a step (sky, people and vehicles): it stays while one needs it
+    let others: Vec<&PipeOption> = pl.options.iter().enumerate().filter(|(j, p)| *j != i && option_on(p, enable, sets)).map(|(_, p)| p).collect();
+    for e in &o.enable {
+        enable.retain(|x| x != e);
+        if on || others.iter().any(|p| p.enable.contains(e)) {
+            enable.push(e.clone());
+        }
+    }
+    for (n, k, v) in &o.set {
+        let ov = sets.entry(n.clone()).or_default();
+        if on {
+            ov.insert(k.clone(), v.clone());
+        } else {
+            ov.shift_remove(k);
+        }
+    }
+    sets.retain(|_, v| !v.is_empty());
+}
+
+/// Steps that are on by default go on, but not again when the form knew them before: then their
+/// state is the user's choice. Steps the pipeline no longer has are dropped.
+fn default_steps(pl: &Pipeline, known: &mut Vec<String>, enable: &mut Vec<String>) {
+    enable.retain(|e| pl.nodes.iter().any(|n| n.id == *e));
+    for n in pl.nodes.iter().filter(|n| n.enabled) {
+        if !known.contains(&n.id) && !enable.contains(&n.id) {
+            enable.push(n.id.clone());
+        }
+    }
+    *known = pl.nodes.iter().map(|n| n.id.clone()).collect();
+}
+
+/// Make the rows under To fit the steps that are on; there is always at least one.
+fn sync_outputs(pl: &Pipeline, enable: &mut Vec<String>, sets: &mut Sets, rows: &mut Vec<String>) {
+    let always = pl.always();
+    let on: Vec<&String> = pl.options.iter().filter(|o| option_on(o, enable, sets)).filter_map(|o| o.output.as_ref()).collect();
+    rows.retain(|r| Some(r) == always.as_ref() || on.contains(&r));
+    if rows.is_empty() {
+        rows.extend(always);
+    }
+    for o in on {
+        if !rows.contains(o) {
+            rows.push(o.clone());
+        }
+    }
+    if rows.is_empty() {
+        if let Some(i) = pl.options.iter().position(|o| o.output.is_some()) {
+            set_option(pl, i, true, enable, sets);
+            rows.extend(pl.options[i].output.clone());
+        }
+    }
+}
+
+/// List exactly these outputs, those the pipeline has; with none of them nothing changes.
+fn choose_outputs(pl: &Pipeline, want: &[String], enable: &mut Vec<String>, sets: &mut Sets, rows: &mut Vec<String>) {
+    let offered = pl.outputs();
+    let want: Vec<String> = want.iter().filter(|w| offered.contains(w)).cloned().collect();
+    if want.is_empty() {
+        return;
+    }
+    for (i, o) in pl.options.iter().enumerate() {
+        let Some(out) = &o.output else { continue };
+        let on = want.contains(out);
+        if option_on(o, enable, sets) != on {
+            set_option(pl, i, on, enable, sets);
+        }
+    }
+    *rows = want;
+}
+
+/// Outputs only another kind of pipeline for the same From makes (output, its first setup), e.g.
+/// a dataset instead of a splat: choosing one switches the pipeline.
+fn instead(setups: &[Setup], cur: &Setup) -> Vec<(String, usize)> {
+    let mut v: Vec<(String, usize)> = Vec::new();
+    for (i, s) in setups.iter().enumerate().filter(|(_, s)| s.from == cur.from && s.to != cur.to) {
+        for o in &s.outputs {
+            if !cur.outputs.contains(o) && !v.iter().any(|(x, _)| x == o) {
+                v.push((o.clone(), i));
+            }
+        }
+    }
+    v
+}
+
 fn short(id: &str) -> &str {
     id.split_once('.').map(|x| x.1).unwrap_or(id)
 }
@@ -74,7 +180,11 @@ impl NewRun {
         let current = self.pipelines.get(self.pipe_idx).cloned();
         self.pipelines = Pipeline::list(&sh.root);
         self.load_setups(sh);
-        self.pipe_idx = current.and_then(|c| self.pipelines.iter().position(|p| *p == c)).or_else(|| self.setups.first().map(|s| s.pipe)).unwrap_or(0);
+        let same = current.and_then(|c| self.pipelines.iter().position(|p| *p == c));
+        if same.is_none() {
+            self.known.clear();
+        }
+        self.pipe_idx = same.or_else(|| self.setups.first().map(|s| s.pipe)).unwrap_or(0);
         if self.profile.is_empty() || self.profile == "auto" {
             self.profile = default_profile(sh, "cuda");
             self.profile_from_gpu = true;
@@ -91,7 +201,8 @@ impl NewRun {
             let m = &pl.menu;
             self.setups.push(Setup {
                 from: if m.from.is_empty() { "Other".into() } else { m.from.clone() },
-                to: if m.to.is_empty() { "Splat".into() } else { m.to.clone() },
+                to: pl.always().unwrap_or_default(),
+                outputs: pl.outputs(),
                 label: if m.setup.is_empty() { pl.name.clone() } else { m.setup.clone() },
                 help: if m.help.is_empty() { pl.description.clone() } else { m.help.clone() },
                 order: m.order,
@@ -149,9 +260,11 @@ impl NewRun {
                         self.inputs.clear();
                         self.slots.clear();
                         self.enable.clear();
+                        self.known.clear();
                         self.sets.clear();
                         self.controls.clear();
                         self.preset.clear();
+                        self.outputs.clear();
                     }
                     for k in pl.inputs.keys() {
                         self.inputs.entry(k.clone()).or_default();
@@ -169,11 +282,8 @@ impl NewRun {
                             }
                         }
                     }
-                    for n in &pl.nodes {
-                        if n.enabled && !self.enable.contains(&n.id) {
-                            self.enable.push(n.id.clone());
-                        }
-                    }
+                    default_steps(&pl, &mut self.known, &mut self.enable);
+                    sync_outputs(&pl, &mut self.enable, &mut self.sets, &mut self.outputs);
                     if reset || self.name.is_empty() || self.name_auto {
                         self.name = auto_name(&pl);
                         self.name_auto = true;
@@ -257,6 +367,10 @@ impl NewRun {
                     self.sets.entry(node.into()).or_default().insert(k.into(), v.into());
                 }
             }
+        }
+        if let Some(pl) = &self.pipeline {
+            self.outputs.clear();
+            sync_outputs(pl, &mut self.enable, &mut self.sets, &mut self.outputs);
         }
         self.dirty = true;
         if unsure.is_some() {
@@ -354,6 +468,7 @@ impl NewRun {
             self.replan(sh);
         }
         let mut started = None;
+        let trains = self.pipeline.as_ref().is_some_and(|p| p.trains());
         egui::Panel::bottom("start").show(root_ui, |ui| {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
@@ -379,15 +494,17 @@ impl NewRun {
                         Err(e) => sh.error(e),
                     }
                 }
-                let b = ui.add_enabled(ok, egui::Button::new(RichText::new("⏩  Quick preview").size(16.0)));
-                let b = b.on_hover_text(
-                    "Trains only briefly on small pictures, to see whether the recording works before the long run. \
-                     The full version made from it keeps the steps before training, so they are not done twice.",
-                );
-                if b.clicked() {
-                    match self.launch(sh, true) {
-                        Ok(dir) => started = Some(dir),
-                        Err(e) => sh.error(e),
+                if trains {
+                    let b = ui.add_enabled(ok, egui::Button::new(RichText::new("⏩  Quick preview").size(16.0)));
+                    let b = b.on_hover_text(
+                        "Trains only briefly on small pictures, to see whether the recording works before the long run. \
+                         The full version made from it keeps the steps before training, so they are not done twice.",
+                    );
+                    if b.clicked() {
+                        match self.launch(sh, true) {
+                            Ok(dir) => started = Some(dir),
+                            Err(e) => sh.error(e),
+                        }
                     }
                 }
                 if exists {
@@ -429,7 +546,9 @@ impl NewRun {
                 None => {}
             }
             let plan = self.plan.as_ref().and_then(|p| p.as_ref().ok());
-            self.memory.ui(ui, plan, &sh.root);
+            if trains {
+                self.memory.ui(ui, plan, &sh.root);
+            }
             ui.add_space(4.0);
         });
         egui::CentralPanel::default().show(root_ui, |ui| {
@@ -454,27 +573,75 @@ impl NewRun {
             out
         };
         let froms = uniq(self.setups.iter().map(|s| s.from.clone()).collect());
-        let tos = uniq(self.setups.iter().filter(|s| s.from == cur_s.from).map(|s| s.to.clone()).collect());
+        let others = instead(&self.setups, &cur_s);
         let mut pick: Option<usize> = None;
+        // the outputs to list from now on; kept when the pipeline changes, where the new one has them
+        let mut want = self.outputs.clone();
         egui::Grid::new("what").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-            ui.label("From").on_hover_text("the kind of recording");
-            egui::ComboBox::from_id_salt("from").width(300.0).selected_text(&cur_s.from).show_ui(ui, |ui| {
+            ui.label("From").on_hover_text("the kind of recording, or a splat or mesh to convert");
+            let r = egui::ComboBox::from_id_salt("from").width(300.0).selected_text(&cur_s.from).show_ui(ui, |ui| {
                 for f in &froms {
                     if ui.selectable_label(*f == cur_s.from, f).clicked() && *f != cur_s.from {
                         pick = self.setups.iter().position(|s| &s.from == f);
                     }
                 }
             });
+            // with one setup there is no Setup row to say it
+            let one = self.setups.iter().filter(|s| s.from == cur_s.from && s.to == cur_s.to).count() == 1 && cur_s.preset == self.preset;
+            if one {
+                style::hover(r.response, &cur_s.help);
+            }
             ui.end_row();
-            ui.label("To").on_hover_text("what the run makes");
-            egui::ComboBox::from_id_salt("to").width(300.0).selected_text(&cur_s.to).show_ui(ui, |ui| {
-                for t in &tos {
-                    if ui.selectable_label(*t == cur_s.to, t).clicked() && *t != cur_s.to {
-                        pick = self.setups.iter().position(|s| s.from == cur_s.from && &s.to == t);
-                    }
+            let options = self.pipeline.iter().flat_map(|p| &p.options);
+            let help: IndexMap<&String, &String> = options.filter_map(|o| Some((o.output.as_ref()?, &o.help))).collect();
+            let help = |o: &String| help.get(o).map_or("", |h| h.as_str());
+            for (i, name) in self.outputs.iter().enumerate() {
+                if i == 0 {
+                    ui.label("To").on_hover_text("what the run makes");
+                } else {
+                    ui.label("");
                 }
-            });
-            ui.end_row();
+                ui.horizontal(|ui| {
+                    let r = egui::ComboBox::from_id_salt(("to", i)).width(300.0).selected_text(name).show_ui(ui, |ui| {
+                        for o in cur_s.outputs.iter().filter(|o| *o == name || !self.outputs.contains(o)) {
+                            if style::hover(ui.selectable_label(o == name, o), help(o)).clicked() {
+                                want[i] = o.clone();
+                            }
+                        }
+                        if i == 0 && !others.is_empty() {
+                            ui.separator();
+                            for (o, setup) in &others {
+                                if ui.selectable_label(false, o).on_hover_text("instead, not together with the ones above").clicked() {
+                                    want = vec![o.clone()];
+                                    pick = Some(*setup);
+                                }
+                            }
+                        }
+                    });
+                    style::hover(r.response, help(name));
+                    if self.outputs.len() > 1 && ui.button("✖").on_hover_text("do not make this one").clicked() {
+                        want.remove(i);
+                    }
+                    if i + 1 == self.outputs.len() {
+                        if let Some(next) = cur_s.outputs.iter().find(|o| !self.outputs.contains(o)) {
+                            if ui.button(RichText::new("+").strong()).on_hover_text("make one more output").clicked() {
+                                want.push(next.clone());
+                            }
+                        }
+                    }
+                });
+                ui.end_row();
+            }
+            if !cur_s.to.is_empty() && !self.outputs.is_empty() && !self.outputs.contains(&cur_s.to) {
+                let mut c = cur_s.to.chars();
+                let to: String = c.next().into_iter().flat_map(char::to_lowercase).chain(c).collect();
+                ui.label("");
+                ui.label(RichText::new(format!("the {to} is made on the way and kept")).weak());
+                ui.end_row();
+            }
+            if one {
+                return;
+            }
             ui.label("Setup").on_hover_text("the camera or sensor rig the recording comes from");
             let shown = if cur.is_some() && cur_s.preset != self.preset && !self.preset.is_empty() {
                 format!("{}  + preset {}", cur_s.label, self.preset)
@@ -516,7 +683,14 @@ impl NewRun {
                     *slot = v;
                 }
             }
+            if let Some(pl) = &self.pipeline {
+                choose_outputs(pl, &want, &mut self.enable, &mut self.sets, &mut self.outputs);
+            }
             return;
+        }
+        if let (true, Some(pl)) = (want != self.outputs, &self.pipeline) {
+            choose_outputs(pl, &want, &mut self.enable, &mut self.sets, &mut self.outputs);
+            changed = true;
         }
         if changed {
             self.dirty = true;
@@ -648,7 +822,11 @@ impl NewRun {
                         (_, false) => m.name.clone(),
                     };
                     let r = ui.add_enabled(usable, egui::RadioButton::new(self.platform == short(&m.id), label));
-                    let slow = if cpu { "Much slower than the GPU, with smaller pictures and a lighter splat." } else { "" };
+                    let slow = match (cpu, pl.trains()) {
+                        (true, true) => "Much slower than the GPU, with smaller pictures and a lighter splat.",
+                        (true, false) => "Slower than the GPU.",
+                        _ => "",
+                    };
                     let r = r.on_hover_text(style::paragraphs(&[&m.description, slow])).on_disabled_hover_text(if sh.gpu_line().is_empty() {
                         "no NVIDIA GPU found (nvidia-smi)"
                     } else {
@@ -759,7 +937,8 @@ impl NewRun {
             });
         }
 
-        if !pl.options.is_empty() {
+        // options with an output are under To
+        if pl.options.iter().any(|o| o.output.is_none()) {
             ui.add_space(8.0);
             ui.heading("Reconstruction options");
             // module a node runs: its own, or the module chosen for its slot
@@ -767,15 +946,9 @@ impl NewRun {
                 let n = pl.nodes.iter().find(|n| n.id == id)?;
                 n.module.clone().or_else(|| n.slot.as_ref().and_then(|s| self.slots.get(s).map(|c| format!("{s}.{c}"))))
             };
-            let norm = |v: &str| match v.to_lowercase().as_str() {
-                "1" | "true" | "yes" | "on" => "true".to_string(),
-                "0" | "false" | "no" | "off" => "false".to_string(),
-                x => x.to_string(),
-            };
             let mut toggles: Vec<(usize, bool)> = Vec::new();
-            let mut ticked: Vec<bool> = vec![false; pl.options.len()];
             egui::Grid::new("options").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-                for (i, o) in pl.options.iter().enumerate() {
+                for (i, o) in pl.options.iter().enumerate().filter(|(_, o)| o.output.is_none()) {
                     // every param it sets must exist in the module that node runs now
                     let missing: Vec<String> = o
                         .set
@@ -783,10 +956,7 @@ impl NewRun {
                         .filter(|(n, k, _)| module_of(n).and_then(|m| sh.mods.map.get(&m)).map(|m| !m.params.contains_key(k)).unwrap_or(true))
                         .map(|(n, _, _)| module_of(n).unwrap_or_default())
                         .collect();
-                    let on = o.enable.iter().all(|e| self.enable.contains(e))
-                        && o.set.iter().all(|(n, k, v)| self.sets.get(n).and_then(|m| m.get(k)).map(|x| norm(x) == norm(v)).unwrap_or(false));
-                    ticked[i] = on;
-                    let mut b = on;
+                    let mut b = option_on(o, &self.enable, &self.sets);
                     let ok = missing.is_empty();
                     if !ok && o.enable.iter().any(|e| self.enable.contains(e)) {
                         toggles.push((i, false)); // its steps only feed params this trainer lacks
@@ -802,25 +972,7 @@ impl NewRun {
                 }
             });
             for (i, b) in toggles {
-                let o = &pl.options[i];
-                ticked[i] = b;
-                for e in &o.enable {
-                    // two options can share a step (sky, people and vehicles): it stays while one needs it
-                    let needed = b || pl.options.iter().zip(&ticked).any(|(p, t)| *t && p.enable.contains(e));
-                    self.enable.retain(|x| x != e);
-                    if needed {
-                        self.enable.push(e.clone());
-                    }
-                }
-                for (n, k, v) in &o.set {
-                    let ov = self.sets.entry(n.clone()).or_default();
-                    if b {
-                        ov.insert(k.clone(), v.clone());
-                    } else {
-                        ov.shift_remove(k);
-                    }
-                }
-                self.sets.retain(|_, v| !v.is_empty());
+                set_option(&pl, i, b, &mut self.enable, &mut self.sets);
                 changed = true;
             }
         }
@@ -930,6 +1082,8 @@ impl NewRun {
             "Not needed for a first run: the choices above set these. Values show where they come from: default < profile < pipeline < preset < set (your edit).",
         );
         if changed {
+            // a step switched on or off under Advanced can be an output
+            sync_outputs(&pl, &mut self.enable, &mut self.sets, &mut self.outputs);
             self.dirty = true;
         }
     }
@@ -1110,6 +1264,125 @@ impl NewRun {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    const PLY: &str = "Splat (.ply)";
+    const GLB: &str = "Mesh (.glb)";
+    const SOG: &str = "Web splat (.sog)";
+
+    /// The part of the form that To works on.
+    struct Form {
+        pl: Pipeline,
+        enable: Vec<String>,
+        sets: Sets,
+        rows: Vec<String>,
+    }
+
+    impl Form {
+        /// A pipeline of the repo with its defaults, then these steps on, as a loaded run has them.
+        fn new(stem: &str, enable: &[&str]) -> Form {
+            let f = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pipelines").join(format!("{stem}.toml"));
+            let pl = Pipeline::load(&f).unwrap();
+            let mut on: Vec<String> = pl.nodes.iter().filter(|n| n.enabled).map(|n| n.id.clone()).collect();
+            on.extend(enable.iter().map(|s| s.to_string()));
+            let mut f = Form { pl, enable: on, sets: Sets::new(), rows: vec![] };
+            f.sync();
+            f
+        }
+        fn sync(&mut self) {
+            sync_outputs(&self.pl, &mut self.enable, &mut self.sets, &mut self.rows);
+        }
+        fn choose(&mut self, want: &[&str]) {
+            let want: Vec<String> = want.iter().map(|s| s.to_string()).collect();
+            choose_outputs(&self.pl, &want, &mut self.enable, &mut self.sets, &mut self.rows);
+        }
+        fn on(&self, id: &str) -> bool {
+            self.enable.iter().any(|e| e == id)
+        }
+    }
+
+    #[test]
+    fn rows_follow_the_steps_of_a_loaded_run() {
+        assert_eq!(Form::new("video_to_splat", &[]).rows, [PLY]);
+        assert_eq!(Form::new("video_to_splat", &["sog", "mesh"]).rows, [PLY, GLB, SOG]);
+        assert_eq!(Form::new("convert_ply", &[]).rows, [SOG]);
+        assert_eq!(Form::new("rig_check", &[]).rows, ["Calibration check (30 s)"]);
+    }
+
+    #[test]
+    fn choosing_outputs_switches_their_steps() {
+        let mut f = Form::new("video_to_splat", &[]);
+        f.choose(&[SOG]);
+        assert_eq!((f.rows.clone(), f.on("sog"), f.on("mesh"), f.on("upright")), (vec![SOG.to_string()], true, false, true));
+        f.sync(); // the splat stays off the list
+        assert_eq!(f.rows, [SOG]);
+        f.choose(&[GLB, PLY]);
+        assert_eq!((f.rows.clone(), f.on("sog"), f.on("mesh")), (vec![GLB.to_string(), PLY.to_string()], false, true));
+        // what another pipeline has and this one does not
+        f.choose(&["Dataset (train later)"]);
+        assert_eq!(f.rows, [GLB, PLY]);
+        let mut f = Form::new("convert_ply", &[]);
+        f.choose(&[PLY, GLB]);
+        assert_eq!((f.rows.clone(), f.on("sog"), f.on("mesh")), (vec![GLB.to_string()], false, true));
+    }
+
+    #[test]
+    fn one_output_is_always_left() {
+        // the last one switched off under Advanced
+        let mut f = Form::new("video_to_splat", &[]);
+        f.choose(&[SOG]);
+        f.enable.retain(|e| e != "sog");
+        f.sync();
+        assert_eq!(f.rows, [PLY]);
+        let mut f = Form::new("convert_ply", &[]);
+        f.enable.clear();
+        f.sync();
+        assert_eq!((f.rows.clone(), f.on("sog")), (vec![SOG.to_string()], true));
+    }
+
+    #[test]
+    fn reload_keeps_what_was_switched_off() {
+        let mut f = Form::new("convert_ply", &[]);
+        let (mut known, mut enable) = (vec![], vec![]);
+        default_steps(&f.pl, &mut known, &mut enable); // first load
+        assert_eq!(enable, ["sog"]);
+        enable = vec!["mesh".into(), "gone".into()];
+        default_steps(&f.pl, &mut known, &mut enable);
+        assert_eq!(enable, ["mesh"]);
+        f.enable = enable.clone();
+        f.sync();
+        assert_eq!(f.rows, [GLB]);
+        // a step that is new in the file
+        known.retain(|k| k != "sog");
+        default_steps(&f.pl, &mut known, &mut enable);
+        assert_eq!(enable, ["mesh", "sog"]);
+    }
+
+    #[test]
+    fn options_share_a_step() {
+        let mut f = Form::new("video_to_splat", &[]);
+        let at = |f: &Form, id: &str| f.pl.options.iter().position(|o| o.id == id).unwrap();
+        let (sky, movers) = (at(&f, "sky"), at(&f, "movers"));
+        for (i, on, clean) in [(sky, true, true), (movers, true, true), (sky, false, true), (movers, false, false)] {
+            set_option(&f.pl, i, on, &mut f.enable, &mut f.sets);
+            assert_eq!((option_on(&f.pl.options[i], &f.enable, &f.sets), f.on("clean")), (on, clean));
+        }
+        assert!(f.sets.is_empty());
+    }
+
+    #[test]
+    fn other_kinds_of_pipeline_are_offered_instead() {
+        let setup = |stem: &str| {
+            let pl = Form::new(stem, &[]).pl;
+            Setup { from: pl.menu.from.clone(), to: pl.always().unwrap_or_default(), outputs: pl.outputs(), ..Default::default() }
+        };
+        let all = ["video_to_splat", "rig_to_splat", "ros2bag_to_splat", "rig_check", "rig_to_dataset"].map(setup);
+        let names = |i: usize| instead(&all, &all[i]).into_iter().collect::<Vec<_>>();
+        assert!(names(0).is_empty());
+        assert_eq!(names(1), [("Calibration check (30 s)".to_string(), 3), ("Dataset (train later)".to_string(), 4)]);
+        assert_eq!(names(4).iter().map(|(o, i)| (o.as_str(), *i)).collect::<Vec<_>>(), [(PLY, 1), (GLB, 1), (SOG, 1), ("Calibration check (30 s)", 3)]);
+    }
+
     #[test]
     fn profiles_show_their_size_only() {
         let all = ["8 GB (RTX 4060)", "12 GB", "32 GB (RTX 5090), more detail"];

@@ -27,3 +27,14 @@
 
 Licence: see `gaussian-splatting/LICENSE.md` (Inria, non-commercial research use).
 It is used by `modules/trainers/inria3dgs` only.
+
+`playcanvas/` is the [PlayCanvas engine](https://github.com/playcanvas/engine) 2.25.0, unchanged. Sensorloom Studio's own viewer
+page (`app/gui/viewer/`) draws with it; it is built into the app, so the page needs no internet.
+
+- From the npm package `playcanvas` 2.25.0 (`https://registry.npmjs.org/playcanvas/-/playcanvas-2.25.0.tgz`, SHA-256
+  `598fafb929581a7ffd6fe809f46acd172f9b2d0034b51f31022e5cc69b631c1d`).
+- `playcanvas.min.mjs` is `package/build/playcanvas.min.mjs`, SHA-256
+  `46b4dc7251e8b816486df1836b3ca3fa4938dab581cfb9d7aca5a56778aeba8c`.
+- To update: replace both files with those of a newer package, and the numbers here.
+
+Licence: see `playcanvas/LICENSE` (MIT). The page links to it.

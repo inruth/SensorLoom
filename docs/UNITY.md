@@ -1,6 +1,6 @@
 # A splat with collisions in Unity
 
-Tick **Also make a collision mesh (.glb)** in New run (`--enable mesh` in a terminal). The run then holds two
+Add **Mesh (.glb)** under **To** in New run with **+** (`--enable mesh` in a terminal). The run then holds two
 files that belong together:
 
 | File | Job |
@@ -13,6 +13,9 @@ files that belong together:
 A sensor rig or headset measures in metres, so its scene has the right size. A video has no size of its own: enter how
 high above the floor the camera was carried (Advanced, step `mesh`, `camera_height`, e.g. 1.6). Without it the mesh keeps
 the size COLMAP happened to choose, and people and gravity in Unity will not fit it.
+
+For a splat you already have, choose From *Splat (.ply)* (`pipelines/convert_ply.toml`). Give it the `cameras` too if you have
+them: the mesh gets better, and `camera_height` works. Without them set `scale` in the step `mesh`.
 
 ## Into Unity
 

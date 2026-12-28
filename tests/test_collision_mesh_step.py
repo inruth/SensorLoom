@@ -79,14 +79,15 @@ def write_cameras(path, poses):
 
 
 def run_step(scene, cameras, out, **params):
-    """As the runner starts it (app/core/src/exec.rs), on the CPU."""
+    """As the runner starts it (app/core/src/exec.rs), on the CPU; cameras: None = not given."""
     with open(os.path.join(STEP, 'module.toml'), 'rb') as f:
         spec = tomllib.load(f)['params']
     assert set(params) <= set(spec)
     out.mkdir()
     env = {k: v for k, v in os.environ.items() if not k.startswith('LOOM_')}
     env |= {f'LOOM_P_{k.upper()}': str(params.get(k, p['default'])) for k, p in spec.items()}
-    env |= {'LOOM_ROOT': ROOT, 'LOOM_MODULE_DIR': STEP, 'LOOM_OUT': str(out), 'LOOM_IN_SPLAT': str(scene / 'splat.ply'), 'LOOM_IN_CAMERAS': str(cameras)}
+    env |= {'LOOM_ROOT': ROOT, 'LOOM_MODULE_DIR': STEP, 'LOOM_OUT': str(out), 'LOOM_IN_SPLAT': str(scene / 'splat.ply')}
+    env |= {'LOOM_IN_CAMERAS': str(cameras)} if cameras else {}
     env |= {'LOOM_DEVICE': 'cpu', 'CUDA_VISIBLE_DEVICES': '', 'PYTHONPATH': os.path.join(ROOT, 'lib'), 'PYTHONUNBUFFERED': '1'}
     env.setdefault('OMP_NUM_THREADS', '4')
     return subprocess.run([sys.executable, '-u', os.path.join(STEP, 'mesh.py')], env=env, capture_output=True, text=True, timeout=300)
@@ -256,3 +257,101 @@ def test_cameras_that_see_nothing(scene, tmp_path):
     assert done.returncode != 0
     assert 'Traceback' not in done.stderr and 'the splat is empty where the cameras look' in done.stderr
     assert not (tmp_path / 'out/mesh.glb').exists()
+
+
+@pytest.fixture(scope='module')
+def alone(scene, tmp_path_factory):
+    """The step's result from the splat alone, twice as large."""
+    out = tmp_path_factory.mktemp('alone') / 'out'
+    done = run_step(scene, None, out, voxels=1, triangles=TRIANGLES, views=60, scale=2)
+    assert done.returncode == 0, done.stderr
+    return out, *read_glb(out / 'mesh.glb'), json.loads((out / 'mesh.json').read_text()), done.stdout
+
+
+def test_without_cameras(alone):
+    """The same room comes out: its walls, the box in it, facing those who are inside, in the size that `scale` asks for."""
+    _, v, normals, rgb, f, about, log = alone
+    assert '@loom warn made without the cameras' in log and '60 views, inside' in log
+    assert about['splat_to_mesh'] == {'scale': 2, 'rotate_z_deg': 180} and about['camera_height_m'] is None
+    cell = about['cell_m']
+    lo, hi = np.sort(ROOM * FLIP * 2, axis=0)
+    assert np.allclose(v.min(0), lo, atol=2 * cell) and np.allclose(v.max(0), hi, atol=2 * cell)
+    box = on_box(v, 2)
+    assert len(box) > 20 and box[:, 1].max() == pytest.approx(-BOX[0, 1] * 2, abs=2 * cell)
+    for axis, at, corners, side, colour in surfaces():
+        a, b = np.sort(corners * FLIP * 2, axis=0)
+        a, b = a + 0.4, b - 0.4
+        a[axis], b[axis] = at * FLIP[axis] * 2 - 0.3, at * FLIP[axis] * 2 + 0.3
+        here = ((v > a) & (v < b)).all(1)
+        what = f'axis {axis} at {at}'
+        assert here.sum() >= 5, what
+        if corners is ROOM and axis == 1 and side < 0:  # the foot of the box is on the floor
+            continue
+        assert abs(np.median(v[here, axis]) - at * FLIP[axis] * 2) < 2 * cell, what
+        assert np.median(normals[here, axis]) * side * FLIP[axis] > 0.7, what
+        assert np.allclose(np.median(rgb[here], 0), colour, atol=0.05), what
+
+
+def test_there_and_back_again(alone, tmp_path):
+    """splat -> mesh -> splat stands where the first one stood (here twice as large)."""
+    out, *_ = alone
+    env = {k: v for k, v in os.environ.items() if not k.startswith('LOOM_')}
+    env |= {'LOOM_IN_MESH': str(out / 'mesh.glb'), 'LOOM_OUT': str(tmp_path), 'LOOM_P_GAUSSIANS': '20000'}
+    env |= {'LOOM_DEVICE': 'cpu', 'CUDA_VISIBLE_DEVICES': '', 'PYTHONPATH': os.path.join(ROOT, 'lib')}
+    subprocess.run([sys.executable, os.path.join(ROOT, 'modules/optimize/mesh_to_splat/splat.py')], env=env, check=True, timeout=120)
+    v = PlyData.read(tmp_path / 'splat.ply')['vertex'].data
+    p = np.stack([v[k] for k in 'xyz'], 1) / 2
+    assert np.allclose(p.min(0), ROOM[0], atol=0.12) and np.allclose(p.max(0), ROOM[1], atol=0.12)
+    rgb = np.stack([v[f'f_dc_{i}'] for i in range(3)], 1) * 0.28209479177387814 + 0.5
+    for axis, at, corners, _, colour in surfaces():
+        lo, hi = corners[0] + 0.25, corners[1] - 0.25
+        lo[axis], hi[axis] = at - 0.12, at + 0.12
+        here = ((p > lo) & (p < hi)).all(1)
+        if corners is ROOM and axis == 1:
+            here &= ~((p > BOX[0] - 0.2) & (p < BOX[1] + 0.2))[:, [0, 2]].all(1)
+        assert here.sum() > 50 and np.allclose(np.median(rgb[here], 0), colour, atol=0.05), (axis, at)
+
+
+def test_size_needs_one_answer(scene, tmp_path):
+    for i, (cameras, params, why) in enumerate(
+        (
+            (None, {'camera_height': 1.6}, 'camera_height needs the cameras'),
+            (scene / 'cameras', {'camera_height': 1.6, 'scale': 2}, 'give only one of them'),
+            (None, {'scale': 0}, 'scale: a number above 0'),
+        )
+    ):
+        done = run_step(scene, cameras, tmp_path / str(i), voxels=1, **params)
+        assert done.returncode == 1 and why in done.stderr and 'Traceback' not in done.stderr
+
+
+def test_gaussians_that_are_not_finite(scene, tmp_path):
+    """Files from outside have them; one must not spoil the search for the middle of the scene."""
+    ply = PlyData.read(scene / 'splat.ply')
+    v = ply['vertex'].data.copy()
+    v['x'][5], v['scale_1'][9], v['rot_0'][11] = np.nan, np.inf, np.nan
+    PlyData([PlyElement.describe(v, 'vertex')]).write(tmp_path / 'splat.ply')
+    done = run_step(tmp_path, None, tmp_path / 'out', voxels=1, views=60)
+    assert done.returncode == 0, done.stderr
+    assert '@loom warn 3 of ' in done.stdout and ', inside ' in done.stdout
+    assert np.allclose(np.ptp(read_glb(tmp_path / 'out/mesh.glb')[0], 0), np.ptp(ROOM, 0), atol=0.15)
+
+
+def test_an_empty_box_is_a_room_or_an_object(tmp_path):
+    from test_loom_views import ROOM as BARE
+    from test_loom_views import splat
+
+    means, quats, scales, opacity = splat([BARE], step=0.1)
+    values = np.c_[means, quats, np.log(scales), np.full(len(means), 6.0), np.zeros((len(means), 3))].astype('<f4')
+    names = [*'xyz', *(f'rot_{i}' for i in range(4)), *(f'scale_{i}' for i in range(3)), 'opacity', *(f'f_dc_{i}' for i in range(3))]
+    rows = np.ascontiguousarray(values).view([(n, '<f4') for n in names])[:, 0]
+    PlyData([PlyElement.describe(rows, 'vertex')]).write(tmp_path / 'splat.ply')
+    for kind, warned in (('auto', True), ('around', False)):
+        done = run_step(tmp_path, None, tmp_path / kind, voxels=1, views=30, viewpoints=kind)
+        assert done.returncode == 0, done.stderr
+        assert ('For an object set viewpoints = around' in done.stdout) == warned
+
+
+def test_not_a_splat(tmp_path):
+    (tmp_path / 'splat.ply').write_bytes(b'hello')
+    done = run_step(tmp_path, None, tmp_path / 'out', voxels=1)
+    assert done.returncode == 1 and done.stderr.strip() == 'splat.ply: not a .ply file, or a damaged one'

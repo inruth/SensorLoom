@@ -16,8 +16,10 @@ modules/
 │               people_masks  scene_masks  lidar_depth      colmap_dataset (+ point_cloud) -> colmap_dataset
 ├── trainers/   inria3dgs  3dgut  gsplat    select: one     colmap_dataset -> splat_ply
 ├── optimize/   lidar_floater_cleanup       select: many    splat_ply -> splat_ply
-│               collision_mesh                              splat_ply + colmap_dataset -> mesh_glb
+│               collision_mesh                              splat_ply (+ colmap_dataset) -> mesh_glb
 │               sog_export                                  splat_ply -> splat_sog
+│               sog_import                                  splat_sog -> splat_ply
+│               mesh_to_splat                               mesh_glb -> splat_ply
 ├── eval/       masked_metrics  fog         select: many    renders or splat + test set -> report
 │               offpath                                     splat + LiDAR map + test set -> off-path report
 └── fusion/     _template (+ your rigs)     select: one     sensor-rig-specific bag -> colmap_dataset + point_cloud
@@ -424,14 +426,16 @@ enabled are left unwired. An input may list alternatives, first enabled one wins
 `inputs = { dataset = ["split.train", "sfm.dataset"] }`.
 
 **Menu.** A `[menu]` table places the pipeline in Sensorloom Studio's New run pickers: **From** (the kind of
-recording), **To** (what it makes), **Setup** (the camera or rig). A preset with a `[menu]` naming a
+recording, or a file to convert), **To** (what it always makes), **Setup** (the camera or rig). A preset with a `[menu]` naming a
 `pipeline` is one more Setup of that pipeline. Without `[menu]` a pipeline is listed under From
-"Other". The runner ignores it.
+"Other". The runner ignores it. Further outputs come from options with `output` (below); in a pipeline
+that has some and no `to`, all of them are a choice, and one has to be chosen (`convert_ply.toml`). `"Splat"`, the older name of
+`"Splat (.ply)"`, still works.
 
 ```toml
 [menu]
 from  = "Sensor rig"
-to    = "Splat"
+to    = "Splat (.ply)"
 setup = "My rig: 360 camera + LiDAR"
 help  = "LiDAR poses and map, rig SfM; fusion.myrig"
 order = 4                                # sort key of the From groups, and of the setups in one
@@ -454,6 +458,18 @@ label  = "LiDAR depth supervision"
 help   = "depth maps from the LiDAR map; depth loss keeps Gaussians on the scanned surfaces"
 enable = ["depth"]                              # optional nodes
 set    = { train = { depth_weight = 1.0 } }     # node -> param -> value
+```
+
+With `output`, an option is one more thing the pipeline can make: New run offers it under **To** and not as a checkbox. It
+needs at least one step in `enable`. Use the same names as the other pipelines (`Mesh (.glb)`, `Web splat (.sog)`), so the
+choice stays when From or Setup changes.
+
+```toml
+[[option]]
+id     = "sog"
+output = "Web splat (.sog)"
+help   = "the same splat, many times smaller, for showing it on a web page"
+enable = ["sog"]
 ```
 
 Trainers share option param names so one option fits all that support it: `exposure` (bool),

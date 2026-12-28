@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sensorloom viewer</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../../page/viewer.css">
+<script type="module" src="../../page/viewer.js"></script>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="panel">
+  <div id="files"></div>
+  <label id="wire" hidden><input type="checkbox" id="wireframe"> Wireframe</label>
+  <div id="buttons">
+    <button id="orbit" aria-pressed="true" title="Drag turns the scene">Orbit</button>
+    <button id="fly" aria-pressed="false" title="Drag looks around, W A S D moves">Fly</button>
+    <button id="reset" title="Back to the first view (R)">Reset view</button>
+  </div>
+</div>
+<div id="status" role="status" hidden><span id="text"></span><progress id="bar" max="1" hidden></progress></div>
+<div id="help">
+  Drag: turn &middot; Right-drag or Shift-drag: move &middot; Wheel: zoom &middot; W A S D, Q E: fly, Shift: faster &middot;
+  <a href="../../page/LICENSE.txt" target="_blank" rel="noopener">PlayCanvas licence</a>
+</div>
+</body>
+</html>

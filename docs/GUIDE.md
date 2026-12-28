@@ -45,6 +45,8 @@ sensorloom/
 │   ├── optimize/lidar_floater_cleanup/   LiDAR free-space floater removal      (any)
 │   ├── optimize/collision_mesh/          a surface for collisions, .glb        (any)
 │   ├── optimize/sog_export/              a small copy for web pages, .sog      (any)
+│   ├── optimize/sog_import/              .sog back to .ply                     (any)
+│   ├── optimize/mesh_to_splat/           a .glb mesh as a splat                (any)
 │   └── eval/                  masked PSNR / SSIM / LPIPS; off-path ghost score  (any)
 ├── pipelines/
 │   ├── video_to_splat.toml       From "Video file"                      Setup "Generic"
@@ -54,6 +56,9 @@ sensorloom/
 │   ├── rig_check.toml            the same, first 30 s, calibration check picture only (Rigs > New custom rig)
 │   ├── quest_to_splat.toml       From a headset capture                 Setup "Headset poses and depth"
 │   ├── ros2bag_to_splat.toml     From "Sensor rig"                      Setup "One camera, no LiDAR"
+│   ├── convert_ply.toml         From "Splat (.ply)": web splat (.sog), mesh (.glb) or both, no training
+│   ├── convert_sog.toml         From "Web splat (.sog)": .ply, and a mesh if wanted
+│   ├── convert_glb.toml         From "Mesh (.glb)": .ply, and a web splat if wanted
 │   └── presets/               camera-type param sets = more Setups of video_to_splat (GoPro, drone, phone)
 └── vendor/gaussian-splatting/ Inria code, SIBR viewer removed, one CUDA 13 rasterizer copy
 ```
@@ -98,6 +103,11 @@ bin/loom pipeline pipelines/quest_to_splat.toml --input capture=data/in/my_captu
 bin/loom pipeline pipelines/ros2bag_to_splat.toml --input bag=data/in/my_bag \
     --set frames.equirect_views=4 --set sfm.camera_model=PINHOLE --select trainers=3dgut
 
+# convert a splat or mesh you have, without training
+bin/loom pipeline pipelines/convert_ply.toml --input splat=my.ply --enable mesh      # .sog and .glb; --disable sog: only the .glb
+bin/loom pipeline pipelines/convert_sog.toml --input sog=my.sog                      # .ply
+bin/loom pipeline pipelines/convert_glb.toml --input mesh_file=my.glb                # .ply
+
 # a rig from its rig file: prepare now, train later or on another computer (docs/RIGS.md)
 bin/loom pipeline pipelines/rig_to_dataset.toml --input bag=data/in/my_rig_bag --input rig=local/rigs/my_rig.toml --name my_scan
 
@@ -122,6 +132,9 @@ record, stopping".
 command line, which `bin/loom` runs). The GitHub Releases have it prebuilt: download the tarball, unpack, run
 `./setup.sh`, then `bin/loom-studio`. From source: `cd app && cargo build --release &&
 ./target/release/loom-studio`. See `app/README.md`.
+
+**To** in New run lists what the run makes; **+** adds an output. With only a mesh or web splat chosen, the splat they
+are made from is kept too. **From** also takes a splat, web splat or mesh, to convert it without training.
 
 **Result** in New run has the simple choices: Quality and, where the trainer supports it, File size. **Quick
 preview** trains only briefly on small pictures, to see whether a recording works before the long run. When it is

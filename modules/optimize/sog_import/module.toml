@@ -1,0 +1,16 @@
+[module]
+id          = "optimize.sog_import"
+name        = "Splat from .sog"
+category    = "optimize"
+select      = "many"
+description = "Opens a web splat (.sog, the compressed format of PlayCanvas and SuperSplat, versions 2 and 3) and writes it as a normal .ply, which every other step and program reads. A .sog is lossy: what the compression dropped does not come back, so an original .ply is always better."
+
+[check]                  # what `loom doctor` and Sensorloom Studio's Setup screen verify
+imports = { gs = ["torch", "plyfile", "PIL"] }
+hint    = "Install in the Setup tab, or ./setup.sh (Windows: setup.ps1)."
+
+[entries.main]
+run     = "unsog.py"
+runtime = "gs"
+inputs  = { sog = "splat_sog" }
+outputs = { splat = { type = "splat_ply", path = "splat.ply" } }

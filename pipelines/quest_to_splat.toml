@@ -7,7 +7,7 @@ description = "Quest passthrough cameras with the headset's poses and depth, one
 
 [menu]                   # Sensorloom Studio New run: From -> To -> Setup
 from  = "Meta Quest capture"
-to    = "Splat"
+to    = "Splat (.ply)"
 setup = "Headset poses and depth"
 help  = "the .zip (or its folder) from OpenQuestCapture or Quest Reality Capture on a Quest 3 / 3S"
 order = 5
@@ -104,13 +104,13 @@ inputs   = { splat = "train.splat", size = "mesh.place" }
 
 [[option]]
 id     = "mesh"
-label  = "Also make a collision mesh (.glb)"
+output = "Mesh (.glb)"
 help   = "a simple surface that fits the splat, for collisions, floors and clicking in Unity and other 3D programs. In metres, like the recording"
 enable = ["mesh"]
 
 [[option]]
 id     = "sog"
-label  = "Also make a small web copy (.sog)"
+output = "Web splat (.sog)"
 help   = "the same splat, many times smaller, for showing it on a web page (PlayCanvas, SuperSplat). The .ply stays as it is"
 enable = ["sog"]
 

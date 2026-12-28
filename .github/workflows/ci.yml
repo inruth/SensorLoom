@@ -91,6 +91,10 @@ jobs:
           touch /tmp/quest.zip && bin/loom pipeline pipelines/quest_to_splat.toml --input capture=/tmp/quest.zip --name ci --dry-run
           bin/loom pipeline pipelines/quest_to_splat.toml --input capture=/tmp/quest.zip --name ci --select trainers=3dgut --dry-run
           bin/loom pipeline pipelines/rig_check.toml --input bag=/tmp/bag --input rig=rigs/examples/smapper-light.toml --name ci --dry-run
+          printf ply > /tmp/s.ply && printf PK > /tmp/s.sog && printf glTF > /tmp/m.glb
+          bin/loom pipeline pipelines/convert_ply.toml --input splat=/tmp/s.ply --name ci --enable mesh --dry-run
+          bin/loom pipeline pipelines/convert_sog.toml --input sog=/tmp/s.sog --name ci --enable mesh --dry-run
+          bin/loom pipeline pipelines/convert_glb.toml --input mesh_file=/tmp/m.glb --name ci --enable sog --dry-run
           # without a GPU
           LOOM_GPU="" bin/loom pipeline pipelines/video_to_splat.toml --input video=/tmp/clip.mp4 --name ci --dry-run | grep platform.cpu
           LOOM_GPU="" bin/loom pipeline pipelines/quest_to_splat.toml --input capture=/tmp/quest.zip --name ci --dry-run

@@ -1,0 +1,35 @@
+# A web splat (.sog) -> a normal splat (.ply) and, if wanted, a mesh (.glb). No training.
+#   bin/loom pipeline pipelines/convert_sog.toml --input sog=my.sog [--enable mesh]
+name        = "Convert a web splat (.sog)"
+description = "Opens a web splat as .ply, for editing and for programs that do not read .sog."
+
+[menu]                   # Sensorloom Studio New run: From -> To -> Setup
+from  = "Web splat (.sog)"
+to    = "Splat (.ply)"
+setup = "Any .sog"
+help  = "a .sog file, from here, PlayCanvas or SuperSplat"
+order = 11
+
+[inputs]
+sog = { type = "splat_sog", help = "the web splat, one .sog file" }
+
+[select]
+platform = "auto"
+profiles = "auto"
+
+[[node]]
+id     = "splat"
+module = "optimize.sog_import"
+inputs = { sog = "$sog" }
+
+[[node]]
+id       = "mesh"
+module   = "optimize.collision_mesh"
+optional = true                      # option "mesh"
+inputs   = { splat = "splat.splat" }
+
+[[option]]
+id     = "mesh"
+output = "Mesh (.glb)"
+help   = "a simple surface that fits the splat, for collisions, floors and clicking in Unity and other 3D programs. If the splat is not in metres: Advanced, mesh, scale"
+enable = ["mesh"]

@@ -5,13 +5,24 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
 
 ## Unreleased
 
+- **To in New run takes several outputs**: splat (.ply), mesh (.glb) and web splat (.sog), added with **+**. On the command
+  line they are `--enable mesh` and `--enable sog`.
+- **Convert without training**: From also takes a splat (.ply), a web splat (.sog) or a mesh (.glb) (`pipelines/convert_*.toml`).
+  A mesh becomes a splat in its own colours and textures. A .sog is lossy: what its compression dropped does not come back.
+- The collision mesh no longer needs the cameras: without them the step finds viewpoints from the splat alone, which is less
+  exact, and says so. New `scale` sets the size of the mesh, and `viewpoints` says how to look at the scene when the automatic
+  choice is wrong.
+- **Open in viewer**: the Runs tab shows every splat (.ply, .sog) and mesh (.glb) in your browser with the app's own viewer. It
+  works without internet, starts where one of the pictures was taken, and can show the splat and mesh of a run together.
+- *Open in SuperSplat* also works for .sog files. Only files opened there can be read by another web page.
+- Pipelines can offer further outputs under To: `output` in an `[[option]]` (`docs/MODULES.md`).
 - Long videos keep their detail with gsplat: pictures that do not fit in memory are kept as JPEG instead of being shrunk
   (`pack_pictures`). Before, 2,800 pictures on a computer with 16 GB were trained at 600 instead of 960 pixels.
 - A splat trained with gsplat's `antialiased` option says so in its .ply and .sog file, so viewers can draw it the same way.
 - GitHub's automatic key can only read during builds and checks; only the job that publishes a release may write.
-- New option "Also make a small web copy (.sog)": the same splat, many times smaller, for web pages (PlayCanvas, SuperSplat).
+- New output "Web splat (.sog)": the same splat, many times smaller, for web pages (PlayCanvas, SuperSplat).
   Together with the collision mesh you can walk around in it in a browser (`docs/WEB.md`).
-- New option "Also make a collision mesh (.glb)": a simple coloured surface that fits the splat, for collisions and floors in
+- New output "Mesh (.glb)": a simple coloured surface that fits the splat, for collisions and floors in
   Unity and other 3D programs. `mesh.json` says how the splat is placed on it. For a video, `camera_height` gives it its
   real size. Run setup again to use it.
 - **360 videos work in "Video to splat"**: they are recognised, cut into flat views and solved as one rig. Before, the run
