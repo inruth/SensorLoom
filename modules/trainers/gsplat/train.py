@@ -30,7 +30,7 @@ import loom
 E = os.environ
 sys.path.insert(0, os.path.join(E['LOOM_ROOT'], 'lib'))
 sys.path.insert(0, E['LOOM_MODULE_DIR'])
-from common import load_cameras, load_image, save_ply, SH_C0, SKY, MOVER
+from common import load_cameras, load_image, nearest_surfaces, save_ply, SH_C0, SKY, MOVER
 from colmap_io import read_ply_points
 from loom_raster import DEVICE as dev, knn_dist2, rasterization, ssim
 from gsplat.strategy import MCMCStrategy, DefaultStrategy
@@ -44,6 +44,10 @@ ITERS, MW = int(P('iterations')), int(P('max_width'))
 DEV = P('data_device') if dev == 'cuda' else 'cpu'
 if P('strategy') == 'mcmc' and dev == 'cpu':
     raise SystemExit('strategy mcmc needs a GPU (gsplat relocates Gaussians with CUDA code); use strategy default')
+if P('split_rule') == 'near' and P('strategy') == 'mcmc':
+    print('split_rule near is ignored: strategy mcmc does not split Gaussians by their size')
+elif P('split_rule') == 'near' and float(P('near_share')) <= 0:
+    raise SystemExit(f'near_share must be above 0 (it is {P("near_share")}): at 0 every growing Gaussian would be split')
 STRAT, SH_DEG, LAM = P('strategy'), int(P('sh_degree')), float(P('ssim_lambda'))
 UNTIL, MAX_N = int(P('densify_until_iter')), int(P('max_gaussians'))
 DS, OUT = E['LOOM_IN_DATASET'], E['LOOM_OUT']
@@ -126,6 +130,16 @@ else:
     _, _, pts = read_model(os.path.join(DS, 'sparse/0'))
     xyz, rgb = pts[:, :3], pts[:, 3:6]
 xyz = torch.tensor(np.asarray(xyz), dtype=torch.float32, device=dev)
+split_at = 0.01  # of scene_scale: larger Gaussians are split, smaller ones copied, as in gsplat and the original 3DGS
+if STRAT == 'default' and P('split_rule') == 'near':
+    near = nearest_surfaces(xyz, cams)
+    if near and scene_scale:
+        split_at = min(split_at, float(P('near_share')) * near / scene_scale)
+        print(f'nearest surfaces about {near:.3g} from the cameras: Gaussians larger than {split_at * scene_scale:.3g} are split')
+    else:
+        print(
+            'split_rule near: cannot tell how near the surfaces are (too few reconstructed points in the pictures, or all pictures from one place); splitting as with extent'
+        )
 freespace = None
 if FREE_W > 0:
     import loom_freespace
@@ -181,7 +195,7 @@ if STRAT == 'mcmc':
     strategy = MCMCStrategy(cap_max=int(P('cap_max')), refine_stop_iter=UNTIL)
     state = strategy.initialize_state()
 else:
-    strategy = DefaultStrategy(grow_grad2d=float(P('grow_grad2d')), refine_stop_iter=UNTIL)
+    strategy = DefaultStrategy(grow_scale3d=split_at, grow_grad2d=float(P('grow_grad2d')), refine_stop_iter=UNTIL)
     state = strategy.initialize_state(scene_scale=scene_scale)
 strategy.check_sanity(splats, opt)
 mode = 'antialiased' if P('antialiased') == '1' else 'classic'

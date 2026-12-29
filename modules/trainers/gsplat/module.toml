@@ -52,6 +52,17 @@ choices = ["default", "mcmc"]
 default = "default"
 help    = "default: classic clone/split/prune densification (like Inria). mcmc (experimental): relocation up to cap_max, bounded VRAM; on a masked indoor capture opacities collapsed to ~0.01 and it diverged (PSNR 19.3)."
 
+[params.split_rule]
+type    = "enum"
+choices = ["extent", "near"]
+default = "extent"
+help    = "default strategy: from which size a Gaussian is split in two instead of copied. extent: 1 % of the scene's extent. near: near_share of the distance from the cameras to the nearest surfaces in front of them, and never more than extent. Try near for recordings of narrow places, or when fog hangs near the path; it makes more Gaussians. Where nothing is that near, both do the same."
+
+[params.near_share]
+type = "float"
+default = 0.05
+help = "split_rule near: share of that distance. Above 0. Smaller = finer Gaussians in the whole scene, and more of them."
+
 [params.cap_max]
 type = "int"
 default = 1000000

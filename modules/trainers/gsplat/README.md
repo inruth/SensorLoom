@@ -13,6 +13,7 @@ ahead, import gsplat and render once with `CUDA_HOME=/usr/local/cuda-13.1 TORCH_
 | Loss | (1 − `ssim_lambda`) · L1 + `ssim_lambda` · (1 − SSIM) on unmasked pixels (Inria's SSIM) |
 | Images | uint8 RGB + mask, in RAM (`data_device=cpu`) or VRAM; in RAM as JPEG when they would not fit otherwise (`pack_pictures`) |
 | `strategy=default` | classic clone / split / prune (like Inria), `grow_grad2d` threshold |
+| `split_rule`, `near_share` | with `strategy=default`: from which size a Gaussian is split instead of copied. `extent` (default): 1 % of the scene's extent. `near`: `near_share` of the distance to the nearest surfaces in front of the cameras (from the reconstructed points in each picture, hidden ones too, so it is less fine in very large scenes), never more than `extent`; for recordings of narrow places, where 1 % of the extent is coarse. More Gaussians, more memory; where nothing is that near, the same as `extent`. The log says which size it took |
 | `strategy=mcmc` (experimental) | relocation up to `cap_max` (bounded VRAM, `fit` lowers the cap). On a masked indoor capture mean opacity collapsed to ~0.01 by 3k iterations, Gaussians grew to ~2 m and it ended at PSNR 19.3; needs tuning (init scale, noise) before use |
 | `antialiased` | Mip-Splatting style rasterization |
 | Outputs | `splat.ply` in Inria's layout (eval, cleanup, viewers work unchanged), `model/ckpt.pt`, with `exposure` `model/exposure.json` (Inria layout) |

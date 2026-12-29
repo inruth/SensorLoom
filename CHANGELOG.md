@@ -5,6 +5,10 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
 
 ## Unreleased
 
+- New gsplat option `split_rule` = `near`, for long recordings of narrow places: the size from which Gaussians are split follows
+  how near the cameras come to surfaces, not only the size of the scene. PSNR in pictures kept out of the training, mean of two
+  runs of 7,000 steps: 20.3 to 22.2 in a narrow building, 23.9 to 24.7 in rooms; at a large open site one run each showed no
+  difference (22.6 and 22.7). It made 5 to 15 % more Gaussians there, and more in longer trainings. Off by default.
 - **To in New run takes several outputs**: splat (.ply), mesh (.glb) and web splat (.sog), added with **+**. On the command
   line they are `--enable mesh` and `--enable sog`.
 - **Convert without training**: From also takes a splat (.ply), a web splat (.sog) or a mesh (.glb) (`pipelines/convert_*.toml`).

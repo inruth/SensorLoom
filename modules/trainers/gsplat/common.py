@@ -28,6 +28,24 @@ def load_cameras(dataset, max_width):
     return out
 
 
+def nearest_surfaces(xyz, cams):
+    """How far the nearest surfaces are from the cameras: the 2nd percentile of the depth of the reconstructed points that a
+    view has in its picture (hidden ones too: nobody knows what stands before them), and of up to 300 views the 10th percentile.
+    0 where no view has 50 points. cams: as from load_cameras."""
+    near = []
+    # drawn by lot, always the same: every nth could be the same lens of a rig each time
+    for i in np.random.default_rng(0).permutation(len(cams))[:300]:
+        _, V, K, W, H = cams[i]
+        V = torch.as_tensor(V, dtype=torch.float32, device=xyz.device)
+        p = xyz @ V[:3, :3].T + V[:3, 3]
+        p = p[p[:, 2] > 1e-6]
+        u, v = K[0, 0] * p[:, 0] / p[:, 2] + K[0, 2], K[1, 1] * p[:, 1] / p[:, 2] + K[1, 2]
+        z = p[(u >= 0) & (u < W) & (v >= 0) & (v < H), 2]
+        if len(z) >= 50:
+            near.append(np.percentile(z.cpu().numpy(), 2))
+    return float(np.percentile(near, 10)) if near else 0.0
+
+
 SKY, MOVER = 1, 2  # in the mask channel of load_image
 
 
