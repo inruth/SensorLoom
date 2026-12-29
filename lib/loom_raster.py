@@ -211,7 +211,7 @@ def _rasterize_cpu(
         parts.append(tz[:, None])
     img, alpha = _Draw.apply(xy, conics, torch.cat(parts, 1), op, rad, order, W, H)
     alpha = alpha[..., None]
-    rgb = img[..., :3] if render_mode != 'ED' else None
+    rgb = img[..., : colors.shape[-1] if sh_degree is None else 3] if render_mode != 'ED' else None  # any channels, as in gsplat
     if rgb is not None and backgrounds is not None:
         rgb = rgb + (1 - alpha) * backgrounds[0]
     out = [] if rgb is None else [rgb]

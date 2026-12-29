@@ -45,7 +45,7 @@ def room():
 
 
 def test_room(room):
-    v, f = loom_mesh.largest_parts(*room.surface())
+    v, f = loom_mesh.without_loose_bits(*room.surface(), 1.0)
     off = np.abs(np.minimum(np.abs(v - LO), np.abs(v - HI)).min(1))
     assert np.percentile(off, 95) < room.cell  # on the walls
     assert np.allclose(v.min(0), LO, atol=1.5 * room.cell) and np.allclose(v.max(0), HI, atol=1.5 * room.cell)
@@ -57,6 +57,72 @@ def test_room(room):
     assert size.min() > 0 and abs(size.sum() / 2 - 2 * (4 * 2.5 + 4 * 6 + 2.5 * 6)) < 6
     inward = (normal * ((LO + HI) / 2 - middle)).sum(1) > 0
     assert size[inward].sum() > 0.97 * size.sum()  # the solid side is the wall: seen from inside
+
+
+def test_a_table_seen_at_a_slant():
+    """Its top gets a solid side though every ray is nearly along it, and that side ends where the table does."""
+    end, top = 1.0, 0.5
+    vol = loom_mesh.Volume(LO, HI, 1e6, 'cpu')
+    room, V, K = look(0, 0, np.array([0, 0, -2.0]))
+    down = ((torch.arange(160) + 0.5 - 80) / 80)[:, None].expand(160, 160)
+    table = (down > 0) & (top / down.clamp_min(1e-6) < 2 + end)
+    depth = torch.where(table, top / down.clamp_min(1e-6), room)
+    normals = torch.zeros(160, 160, 3)
+    normals[..., 2] = -1
+    normals[table] = torch.tensor([0.0, -1, 0])
+    vol.add(depth, V, K, 20.0, normals)
+    x, y, z = (vol.lo[k] + vol.cell * np.arange(vol.shape[k]) for k in range(3))
+    solid = ((vol.weight > 0) & (vol.sdf < 0)).numpy()[abs(x) < 0.3]
+    just_under = solid[:, (y > top) & (y < top + 2.1 * vol.cell)]
+    assert just_under[:, :, (z > 0) & (z < end - 2 * vol.cell)].any(1).mean() > 0.95
+    under = solid[:, (y > top) & (y < top + 4 * vol.cell)]
+    pixel = 3.0**2 / (80 * top)  # how much of the table's end one pixel covers
+    assert not under[:, :, (z > end + pixel + vol.cell) & (z < 2.5)].any()  # 4 cells deep are 24 along the ray here
+
+
+def test_depth_without_a_normal_is_not_used():
+    depth, V, K = look(0, 0, np.array([0, 0, -2.0]))
+    vol = loom_mesh.Volume(LO, HI, 1e5, 'cpu')
+    vol.add(depth, V, K, 20.0, torch.zeros(160, 160, 3))
+    assert not vol.weight.any()
+
+
+def test_the_distance_is_straight_even_in_the_corner_of_a_wide_picture():
+    """A wall square to the camera, whose rays meet it at up to 55 degrees."""
+    _, V, K = look(0, 0, np.array([0, 0, 0.0]))
+    vol = loom_mesh.Volume([-2, -2, 0.5], [2, 2, 2.5], 1e6, 'cpu')
+    vol.add(torch.full((160, 160), 2.0), V, K, 20.0, torch.tensor([0, 0, -1.0]).expand(160, 160, 3))
+    z = float(vol.lo[2]) + vol.cell * torch.arange(vol.shape[2])
+    known = vol.weight > 0
+    true = ((2.0 - z) / (loom_mesh.TRUNC * vol.cell)).clamp(max=1).expand(vol.shape)
+    assert known.float().mean() > 0.3 and (vol.sdf - true)[known].abs().max() < 0.01
+
+
+def test_loose_bits_and_specks():
+    n = 21
+    y, x = np.mgrid[:n, :n] * 0.1
+    v = np.c_[x.ravel(), y.ravel(), np.zeros(n * n)]
+    q = (np.arange(n * n).reshape(n, n)[:-1, :-1]).ravel()
+    f = np.r_[np.c_[q, q + 1, q + n], np.c_[q + 1, q + n + 1, q + n]]
+    middle = v[f].mean(1)
+    speck = (np.abs(middle[:, :2] - 0.55) < 0.05).all(1)  # one square
+    window = (np.abs(middle[:, :2] - 1.4) < 0.3).all(1)
+    f = f[~speck & ~window]
+    v2, f2, closed = loom_mesh.close_specks(v, f, 0.3)
+    assert closed == 1 and len(f2) == len(f) + 4  # the window and the rim stay
+    a, b, c = (v2[f2[-4:, k]] for k in range(3))
+    old = np.cross(v[f[0, 1]] - v[f[0, 0]], v[f[0, 2]] - v[f[0, 0]])
+    assert (np.cross(b - a, c - a) @ old > 0).all()  # faces as what is around it
+    assert loom_mesh.close_specks(v, f, 0.3, lambda p: np.ones(len(p), bool))[2] == 0  # somebody looked through it
+    crumb = np.array([[9, 9, 9], [9.1, 9, 9], [9, 9.1, 9]])
+    v3, f3 = loom_mesh.without_loose_bits(np.r_[v, crumb], np.r_[f, [[len(v), len(v) + 1, len(v) + 2]]], 0.1)
+    assert len(f3) == len(f) and v3.max() < 3
+    assert len(loom_mesh.without_loose_bits(v, f, 1e9)[1]) == len(f)  # never nothing
+    assert len(loom_mesh.without_loose_bits(v, f[:0], 1.0)[1]) == 0
+
+
+def test_looked_through(room):
+    assert room.looked_through([[0, 0, 0], [0, HI[1], 0], [50, 0, 0]]).tolist() == [True, False, False]
 
 
 def test_height_above_the_floor(room):

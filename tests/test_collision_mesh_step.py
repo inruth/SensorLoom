@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -251,6 +252,50 @@ def test_every_side(made):
         assert np.allclose(np.median(rgb[p], 0), colour, atol=0.05), what
 
 
+def write_slabs(path, slabs, step):
+    """Level sheets that hang free: x from, to, y, z from, to."""
+    rows = []
+    for x0, x1, y, z0, z1 in slabs:
+        x, z = np.meshgrid(np.arange(x0 + step / 2, x1, step), np.arange(z0 + step / 2, z1, step))
+        scale = np.log([0.5 * step, 0.5 * step, 0.02 * step])
+        rest = np.r_[np.zeros(6), 6.0, scale, np.sqrt(0.5), np.sqrt(0.5), 0, 0]
+        rows.append(np.c_[x.ravel(), np.full(x.size, y), z.ravel(), np.tile(rest, (x.size, 1))])
+    names = [*'xyz', 'nx', 'ny', 'nz', *(f'f_dc_{i}' for i in range(3)), 'opacity', *(f'scale_{i}' for i in range(3)), *(f'rot_{i}' for i in range(4))]
+    data = np.ascontiguousarray(np.concatenate(rows), '<f4')
+    PlyData([PlyElement.describe(data.view([(n, '<f4') for n in names])[:, 0], 'vertex')]).write(str(path))
+
+
+@pytest.mark.parametrize('height', [1.6, 40])
+def test_what_hangs_free_and_is_real_stays(tmp_path, height):
+    """A table top seen by somebody who walks around it; roofs seen from 40 m up, where the camera's height says nothing about their size."""
+    if height < 2:
+        floor, slabs, step = (-3, 3, 1.6, -3, 3), [(-0.7, 0.7, 0.85, -0.4, 0.4)], 0.05
+        around = np.linspace(0, 2 * np.pi, 10, endpoint=False)
+        poses = [(np.array([1.9 * np.cos(t), 0, 1.9 * np.sin(t)]), 270 - np.degrees(t), pitch) for t in around for pitch in (25, 55, 85)]
+    else:
+        floor, slabs, step = (-60, 60, 40, -60, 60), [(-8, 8, 30, -8, 8), (20, 30, 32, 20, 30)], 1.0
+        poses = [(np.array([x, 0.0, z]), 0, pitch) for x in (-40, -15, 15, 40) for z in (-40, -15, 15, 40) for pitch in (60, 88)]
+    write_slabs(tmp_path / 'splat.ply', [floor, *slabs], step)
+    write_cameras(tmp_path / 'cameras', poses)
+    done = run_step(tmp_path, tmp_path / 'cameras', tmp_path / 'out', voxels=2)
+    assert done.returncode == 0, done.stderr
+    v, _, _, f = read_glb(tmp_path / 'out/mesh.glb')
+    v = v * FLIP
+    middle, area = v[f].mean(1), np.linalg.norm(np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]), axis=1) / 2
+    for x0, x1, y, z0, z1 in slabs:
+        here = (np.abs(middle - [(x0 + x1) / 2, y, (z0 + z1) / 2]) < [(x1 - x0) / 2 + step, 2 * step, (z1 - z0) / 2 + step]).all(1)
+        assert area[here].sum() > 0.8 * (x1 - x0) * (z1 - z0), (x0, y)
+
+
+def test_a_mask_that_is_no_picture(scene, tmp_path):
+    shutil.copytree(scene / 'cameras', tmp_path / 'cameras')
+    (tmp_path / 'cameras/masks').mkdir()
+    (tmp_path / 'cameras/masks/001.jpg.png').write_bytes(b'hello')
+    done = run_step(scene, tmp_path / 'cameras', tmp_path / 'out', voxels=1)
+    assert done.returncode == 1 and 'Traceback' not in done.stderr
+    assert '001.jpg.png: this mask cannot be read' in done.stderr
+
+
 def test_cameras_that_see_nothing(scene, tmp_path):
     write_cameras(tmp_path / 'cameras', [(np.array([0.5, 0.0, 10.0 + k]), 0, 0) for k in range(3)])  # behind the room, looking away
     done = run_step(scene, tmp_path / 'cameras', tmp_path / 'out', voxels=1)
@@ -278,13 +323,16 @@ def test_without_cameras(alone):
     assert np.allclose(v.min(0), lo, atol=2 * cell) and np.allclose(v.max(0), hi, atol=2 * cell)
     box = on_box(v, 2)
     assert len(box) > 20 and box[:, 1].max() == pytest.approx(-BOX[0, 1] * 2, abs=2 * cell)
+    middle, area = v[f].mean(1), np.linalg.norm(np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]), axis=1)
     for axis, at, corners, side, colour in surfaces():
         a, b = np.sort(corners * FLIP * 2, axis=0)
         a, b = a + 0.4, b - 0.4
         a[axis], b[axis] = at * FLIP[axis] * 2 - 0.3, at * FLIP[axis] * 2 + 0.3
         here = ((v > a) & (v < b)).all(1)
         what = f'axis {axis} at {at}'
-        assert here.sum() >= 5, what
+        assert here.sum() >= 3, what  # a flat side needs few
+        whole = np.prod(np.delete(b - a, axis)) - (4 * 1.4 * 1.6 if corners is ROOM and axis == 1 else 0)
+        assert area[((middle > a) & (middle < b)).all(1)].sum() / 2 > 0.8 * whole, what
         if corners is ROOM and axis == 1 and side < 0:  # the foot of the box is on the floor
             continue
         assert abs(np.median(v[here, axis]) - at * FLIP[axis] * 2) < 2 * cell, what
@@ -303,13 +351,26 @@ def test_there_and_back_again(alone, tmp_path):
     p = np.stack([v[k] for k in 'xyz'], 1) / 2
     assert np.allclose(p.min(0), ROOM[0], atol=0.12) and np.allclose(p.max(0), ROOM[1], atol=0.12)
     rgb = np.stack([v[f'f_dc_{i}'] for i in range(3)], 1) * 0.28209479177387814 + 0.5
+    size = np.exp(np.stack([v[f'scale_{i}'] for i in range(3)], 1)) / 2
+    turn = Rotation.from_quat(np.stack([v[f'rot_{i}'] for i in (1, 2, 3, 0)], 1)).as_matrix()
     for axis, at, corners, _, colour in surfaces():
         lo, hi = corners[0] + 0.25, corners[1] - 0.25
         lo[axis], hi[axis] = at - 0.12, at + 0.12
         here = ((p > lo) & (p < hi)).all(1)
         if corners is ROOM and axis == 1:
             here &= ~((p > BOX[0] - 0.2) & (p < BOX[1] + 0.2))[:, [0, 2]].all(1)
-        assert here.sum() > 50 and np.allclose(np.median(rgb[here], 0), colour, atol=0.05), (axis, at)
+        assert here.any() and np.allclose(np.median(rgb[here], 0), colour, atol=0.05), (axis, at)
+        # No hole: how many Gaussians a side gets depends on how its triangles halve, but each place of a triangle is within
+        # 2 sqrt(2) times the piece's own spread of its middle, so within 1.35 of the 2.1 times as wide Gaussian.
+        q = [k for k in range(3) if k != axis]
+        w = np.flatnonzero((np.abs(p[:, axis] - at) < 0.12) & (np.abs(turn[:, axis, 2]) > 0.9) & ((p > lo - 0.3) & (p < hi + 0.3)).all(1))
+        places = np.stack(np.meshgrid(*(np.linspace(lo[k], hi[k], 25) for k in q), indexing='ij'), -1).reshape(-1, 2)
+        if corners is ROOM and axis == 1 and at > 0:
+            places = places[~((places > BOX[0, q] - 0.2) & (places < BOX[1, q] + 0.2)).all(1)]
+        gap = np.zeros((len(places), len(w), 3))
+        gap[..., q] = places[:, None] - p[w][:, q]
+        away = np.einsum('nji,mnj->mni', turn[w], gap)[..., :2] / size[w, :2]
+        assert np.linalg.norm(away, axis=2).min(1).max() < 1.4, (axis, at)
 
 
 def test_size_needs_one_answer(scene, tmp_path):

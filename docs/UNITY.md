@@ -34,6 +34,6 @@ the Mesh Renderer on: walls of both have to coincide.
 ## What to expect
 
 - The mesh is simple on purpose. Thin things (cables, rebar, leaves) and glass do not become good surfaces.
-- Where no camera looked there is a hole, and things fall through. Film the floor too, or put a plane under it.
-- Something hanging in the splat becomes an invisible obstacle. "Remove fog" and "Remove people and vehicles" help.
+- Where no camera looked there is a hole, and things fall through. Only specks are closed, up to a tenth of the camera's height or ten cells across, whichever is less (`cell_m` in `mesh.json` is the size of a cell). Film the floor too, or put a plane under it.
+- Loose bits are removed if they are small: less surface than a square of about a fifth of the camera's height, or of 14 cells, whichever is less. A table top or a roof that hangs free stays, and so does a larger floater in the splat, as an invisible obstacle. "Remove fog" and "Remove people and vehicles" help.
 - `triangles` sets how fine the mesh is, `reach` how far from the cameras it goes.

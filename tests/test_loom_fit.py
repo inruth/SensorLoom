@@ -125,6 +125,51 @@ def test_gsplat_packing_with_values_set_by_the_user_and_after_a_failure():
     assert s['pack_pictures'] == 'auto' and int(s['max_width']) < 960
 
 
+def mesh_fit(tmp_path, vram, ram=12000, gaussians=1_000_000, device='cuda', reason='', attempt=1, more={}, **params):
+    """What the collision mesh's fit script says: (set, need)."""
+    splat = tmp_path / 'splat.ply'
+    splat.write_bytes(b'ply\nformat binary_little_endian 1.0\nelement vertex %d\nproperty float x\nend_header\n' % gaussians)
+    p = {'voxels': 250, 'views': 900, **params}
+    env = {**os.environ, **{f'LOOM_P_{k.upper()}': str(v) for k, v in p.items()}, 'PYTHONPATH': str(ROOT / 'lib'), 'LOOM_DEVICE': device}
+    env.update(LOOM_MEM_RAM_MB=str(ram), LOOM_MEM_VRAM_MB=str(vram), LOOM_IN_SPLAT=str(splat), LOOM_ATTEMPT=str(attempt), LOOM_RETRY_REASON=reason, **more)
+    out = subprocess.run([sys.executable, ROOT / 'modules/optimize/collision_mesh/fit.py'], env=env, capture_output=True, text=True, check=True).stdout
+    said = [line.split() for line in out.splitlines() if line.startswith('@loom ')]
+    return {x[2]: int(x[3]) for x in said if x[1] == 'set'}, {x[2]: int(x[3]) for x in said if x[1] == 'need'}
+
+
+def test_mesh_keeps_its_cells_when_there_is_room(tmp_path):
+    s, need = mesh_fit(tmp_path, 7000)
+    assert s == {'voxels': 250, 'views': 900} and need['ram'] < 12000 and need['vram'] < 7000
+    # the depth pictures and the surface are not in RAM at the same time
+    assert need['ram'] == mesh_fit(tmp_path, 7000, views=100)[1]['ram']
+
+
+@pytest.mark.parametrize('gaussians', [200_000, 3_000_000, 6_000_000])
+def test_mesh_fits_small_memory(tmp_path, gaussians):
+    for vram, ram in ((7000, 5000), (4500, 9000), (5000, 3500)):
+        s, need = mesh_fit(tmp_path, vram, ram, gaussians)
+        assert 8 <= s['voxels'] <= 250 and 50 <= s['views'] <= 900
+        assert need['ram'] <= ram and need['vram'] <= vram
+    assert mesh_fit(tmp_path, 4500, gaussians=6_000_000)[0]['voxels'] < mesh_fit(tmp_path, 4500)[0]['voxels']  # a large splat needs the room
+
+
+def test_mesh_halves_once_per_retry(tmp_path):
+    """The runner passes on what the attempt before was lowered to."""
+    second = mesh_fit(tmp_path, 7000, reason='vram', attempt=2)[0]
+    assert second == {'voxels': 125, 'views': 900}
+    assert mesh_fit(tmp_path, 7000, reason='vram', attempt=3, **second)[0] == {'voxels': 62, 'views': 900}
+    assert mesh_fit(tmp_path, 7000, reason='ram', attempt=2)[0] == {'voxels': 125, 'views': 900}  # the surface needed most
+    assert mesh_fit(tmp_path, 7000, reason='ram', attempt=2, voxels=30)[0] == {'voxels': 30, 'views': 450}  # the pictures did
+    assert mesh_fit(tmp_path, 7000, reason='ram', attempt=2, voxels=8, views=60)[0] == {'voxels': 8, 'views': 50}
+
+
+def test_mesh_on_the_cpu_has_its_grid_in_ram(tmp_path):
+    s, cpu = mesh_fit(tmp_path, 0, device='cpu')
+    assert s == {'voxels': 16, 'views': 150} and 'vram' not in cpu
+    assert cpu['ram'] > mesh_fit(tmp_path, 7000, voxels=16, views=150)[1]['ram']
+    assert mesh_fit(tmp_path, 0, device='cpu', voxels=1, views=60)[0] == {'voxels': 1, 'views': 60}
+
+
 def test_set_param_keeps_pinned(monkeypatch, capsys):
     monkeypatch.setenv('LOOM_PINNED', 'max_width')
     monkeypatch.setenv('LOOM_P_MAX_WIDTH', '1600')

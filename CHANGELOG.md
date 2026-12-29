@@ -5,6 +5,12 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
 
 ## Unreleased
 
+- **The collision mesh lies closer to the real surfaces.** Depth is taken where half the light is stopped, neighbouring views vote
+  on it, small loose bits go and specks are closed. In six recordings, 72 to 85 % of the reconstructed points in pictures kept out of
+  the training now have the mesh in the right place, before 36 to 77 %; mesh in front of them where nothing is: 0.5 to 14 %,
+  before 1 to 55 % (one run each). In some recordings more of the mesh now lies slightly too deep, and without the cameras of the
+  splat the gain is smaller. It takes 3 to 6 times as long (1 to 6 minutes here) and up to 2.5 times the memory, and fits itself
+  to what is free; fewer `views` is faster. If no floor is found under the cameras, `camera_height` says so instead of guessing.
 - New gsplat option `split_rule` = `near`, for long recordings of narrow places: the size from which Gaussians are split follows
   how near the cameras come to surfaces, not only the size of the scene. PSNR in pictures kept out of the training, mean of two
   runs of 7,000 steps: 20.3 to 22.2 in a narrow building, 23.9 to 24.7 in rooms; at a large open site one run each showed no

@@ -51,8 +51,10 @@ pub struct Question {
 }
 
 impl Question {
+    /// None when nothing is trained.
     pub fn new(plan: &Plan) -> Option<Question> {
-        let job = plan.nodes.iter().filter_map(|n| n.job.as_ref()).find(|j| j.fit.is_some())?.clone();
+        // other steps fit themselves to the memory too, but not by the size of the pictures
+        let job = plan.nodes.iter().filter_map(|n| n.job.as_ref()).find(|j| j.fit.is_some() && j.mid.starts_with("trainers."))?.clone();
         let input = |kind: &str| {
             let name = plan.pipeline.inputs.iter().find(|(_, s)| s.kind.trim_end_matches('?') == kind)?.0;
             plan.request.inputs.get(name).map(|v| PathBuf::from(expand_user(v)))

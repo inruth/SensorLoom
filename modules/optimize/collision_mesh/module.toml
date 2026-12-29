@@ -3,15 +3,17 @@ id          = "optimize.collision_mesh"
 name        = "Collision mesh (.glb)"
 category    = "optimize"
 select      = "many"
-description = "Makes a simple surface of the scene as .glb, for collisions, floors and clicking in Unity and other 3D programs, next to the splat that shows how it looks. The splat's depth is drawn at the training cameras and merged into one surface. Works on any splat_ply; without its cameras the step looks for viewpoints of its own, which is less exact."
+description = "Makes a simple surface of the scene as .glb, for collisions, floors and clicking in Unity and other 3D programs, next to the splat that shows how it looks. The splat's depth is drawn at the training cameras, compared between neighbouring views and merged into one surface. Works on any splat_ply; without its cameras the step looks for viewpoints of its own, which is less exact."
 
 [check]                  # what `loom doctor` and Sensorloom Studio's Setup screen verify
-imports = { gs = ["torch", "plyfile", "PIL", "scipy", "pycolmap", "skimage", "fast_simplification"] }
+imports = { gs = ["torch", "plyfile", "PIL", "cv2", "scipy", "pycolmap", "skimage", "fast_simplification"] }
 hint    = "Install in the Setup tab, or ./setup.sh (Windows: setup.ps1); new since 0.12."
 
 [entries.main]
 run     = "mesh.py"
 runtime = "gs"
+fit     = "fit.py"                  # voxels / views to the memory that is free
+retries = 2
 inputs  = { splat = "splat_ply", cameras = "colmap_dataset?" }   # without cameras: viewpoints found from the splat alone
 outputs = { mesh = { type = "mesh_glb", path = "mesh.glb" }, place = { type = "json", path = "mesh.json" } }
 
@@ -37,13 +39,13 @@ help = "How far from the cameras the surface goes, in the size of the scene. 0 =
 
 [params.voxels]
 type = "int"
-default = 96
-help = "Millions of cells the space is divided into; more = finer surface, more memory (about 6 MB of graphics memory per million). On the CPU at most 16."
+default = 250
+help = "Millions of cells the space is divided into; more = finer surface, more memory (about 4 MB of graphics memory and 21 MB of RAM per million). Lowered to what is free; on the CPU at most 16."
 
 [params.views]
 type = "int"
-default = 300
-help = "At most this many views are used: training views, evenly spread, or without cameras the ones the step finds (then at least 6)."
+default = 900
+help = "At most this many views are used: training views, evenly spread, or without cameras the ones the step finds (then at least 6). Fewer = faster, more holes. Lowered when RAM is short; on the CPU at most 150."
 
 [params.viewpoints]
 type = "enum"

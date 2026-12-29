@@ -477,6 +477,16 @@ fn converters_make_what_is_chosen() {
 }
 
 #[test]
+fn memory_is_foretold_for_training_only() {
+    use loom_core::forecast::Question;
+    let ask = |r: &Request| Question::new(&plan_with_gpu(&Modules::load(&root()).unwrap(), r, &|| "RTX 4060".into()).unwrap());
+    // the mesh step has a `fit` too, which knows no size of pictures
+    assert!(ask(&convert("convert_ply.toml", &["mesh"], &["sog"])).is_none());
+    let q = ask(&req("video_to_splat.toml", &[("trainers", "gsplat")], &[], &["mesh"])).unwrap();
+    assert!(q.key().starts_with("trainers.gsplat "), "{}", q.key());
+}
+
+#[test]
 fn outputs_of_the_pipelines() {
     use loom_core::Pipeline;
     let all = ["Splat (.ply)", "Mesh (.glb)", "Web splat (.sog)"];
