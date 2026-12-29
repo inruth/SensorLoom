@@ -108,8 +108,16 @@ Linux: `rustup target add x86_64-pc-windows-msvc`, then
   *copy path*; node table with state, stage, progress
   bar, time, metrics, errors; log of the running (or a clicked) node. *Open in viewer* shows the file in the default browser
   with the app's own page (`gui/viewer/`, drawn with PlayCanvas), which is built in and works without internet. The page
-  starts where one of the pictures was taken. The mesh or splat of the same run, and the file a result was converted from, are
-  listed there too: tick them to compare; they are scaled to fit. *Open in SuperSplat* opens
+  starts where one of the pictures was taken. The other splats and meshes of the same run, and the file a result was converted
+  from, are listed there too: tick them to compare; they are scaled to fit. With a `.glb` there is also **Walk**: a person
+  with the mesh under *Walk on* as floor and walls, ticked or not, so several meshes of a scene can be compared at the same
+  spot. Click to look around with the mouse (Esc releases it), W A S D walks, Shift runs, Space jumps, R goes back to the start.
+  Falls through holes are counted per mesh. *Person* sets the size of the person, for scenes that have no real size.
+  **Measure** gives a scene its real size: click two points on a mesh, then type the length measured on site, or move *Adjust*
+  until the length fits. All other lengths and the person in Walk (1.7 m) follow. With several known lengths the best fit is
+  taken, and the page says how well they agree. Until then lengths are in units of the reconstruction. *Save* keeps the scale
+  in `scale.json` in the run's folder, as `metres_per_unit` of the run's `.ply`, for the next time and for other programs.
+  Measuring needs a `.glb`, a splat alone has no surface to click on. *Open in SuperSplat* opens
   `https://superspl.at/editor?load=<URL of the file>`. Chrome may ask once to let
   the page reach this computer; if a browser blocks it, drag the file from *Show file* into the page.
   Both read the files from 127.0.0.1 (random port and address, this machine only, while the app is open).
@@ -140,6 +148,7 @@ Compare puts these next to each other and states the reading ("data-limited: …
 
 ```bash
 cargo test                       # unit tests + checks against the real module tree
+node --test gui/viewer/*.test.mjs   # walking and measuring in the viewer, needs Node.js 22 or newer
 ```
 
 Parity with `bin/loom` was checked by diffing `--dry-run` output (resolved inputs and every

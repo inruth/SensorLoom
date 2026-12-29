@@ -14,6 +14,10 @@ Notable changes per release. Versions follow `app/Cargo.toml`; downloads are on 
   choice is wrong.
 - **Open in viewer**: the Runs tab shows every splat (.ply, .sog) and mesh (.glb) in your browser with the app's own viewer. It
   works without internet, starts where one of the pictures was taken, and can show the splat and mesh of a run together.
+- **Walk in the viewer**: walk through a splat with keyboard and mouse, with any mesh of the run as floor and walls, to feel
+  where a mesh has holes or invisible obstacles. The viewer now lists all splats and meshes of a run.
+- **Measure in the viewer**: click two points on a mesh and type the real length, or adjust the scale until it fits; all other
+  lengths follow. The scale can be saved with the run (`scale.json`).
 - *Open in SuperSplat* also works for .sog files. Only files opened there can be read by another web page.
 - Pipelines can offer further outputs under To: `output` in an `[[option]]` (`docs/MODULES.md`).
 - Long videos keep their detail with gsplat: pictures that do not fit in memory are kept as JPEG instead of being shrunk

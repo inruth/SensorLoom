@@ -10,18 +10,42 @@
 </head>
 <body>
 <canvas id="canvas"></canvas>
+<svg id="over"></svg>
 <div id="panel">
   <div id="files"></div>
   <label id="wire" hidden><input type="checkbox" id="wireframe"> Wireframe</label>
   <div id="buttons">
     <button id="orbit" aria-pressed="true" title="Drag turns the scene">Orbit</button>
     <button id="fly" aria-pressed="false" title="Drag looks around, W A S D moves">Fly</button>
+    <button id="walk" aria-pressed="false" title="Walk through the scene with a mesh as floor and walls" hidden>Walk</button>
+    <button id="measure" aria-pressed="false" title="Measure between two points and give the scene its real size">Measure</button>
     <button id="reset" title="Back to the first view (R)">Reset view</button>
   </div>
+  <div id="walking" hidden>
+    <label title="This mesh is the floor and the walls, also when it is not ticked above">Walk on: <select id="mesh"></select></label>
+    <label title="How tall the person is. Change it when everything looks too large or too small: a video has no real size of its own. With Measure the scene gets one, and the person is 1.7 m tall.">Person: <input type="range" id="size" min="-2" max="2" step="0.1" value="0"> <span id="tall"></span></label>
+    <div id="falls"></div>
+  </div>
+  <div id="sizing" hidden>
+    <div id="how"></div>
+    <div id="lines"></div>
+    <label title="The scale: how many metres one unit of the reconstruction is. All lengths follow.">1 unit = <input type="number" id="metres" min="0" step="any" placeholder="unknown"> m</label>
+    <label title="Makes everything larger or smaller, up to twice or half. Let go and drag again to go further; the arrow keys move it a little.">Adjust: <input type="range" id="adjust" min="-1" max="1" step="0.001" value="0"></label>
+    <div id="agree"></div>
+    <div class="row">
+      <button id="undo" title="Takes back the last change of a line or of the scale">Undo</button>
+      <button id="clear" title="Back to units: forgets the scale and the real lengths, the lines stay">Clear</button>
+      <button id="save" title="Keeps the scale and the lines with a real length in scale.json in the folder of the run">Save</button>
+      <button id="forget" title="Deletes scale.json from the folder of the run">Remove saved</button>
+    </div>
+    <div id="kept"></div>
+  </div>
 </div>
+<div id="note" role="status" hidden></div>
 <div id="status" role="status" hidden><span id="text"></span><progress id="bar" max="1" hidden></progress></div>
 <div id="help">
-  Drag: turn &middot; Right-drag or Shift-drag: move &middot; Wheel: zoom &middot; W A S D, Q E: fly, Shift: faster &middot;
+  <span id="viewhelp">Drag: turn &middot; Right-drag or Shift-drag: move &middot; Wheel: zoom &middot; W A S D, Q E: fly, Shift: faster</span>
+  <span id="walkhelp" hidden>Click: look around with the mouse, Esc: release it &middot; W A S D: walk, Shift: faster &middot; Space: jump &middot; R: back to the start</span> &middot;
   <a href="../../page/LICENSE.txt" target="_blank" rel="noopener">PlayCanvas licence</a>
 </div>
 </body>

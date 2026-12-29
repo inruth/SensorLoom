@@ -10,18 +10,24 @@
 //! For both the app serves the chosen files from 127.0.0.1 on a random port, under a random token (so other web pages cannot
 //! guess the URL), only those files and only to this machine. SuperSplat gets links with a token of their own, which opens
 //! nothing of the viewer. Requests name a file by its number, never by a path.
+//!
+//! The one thing a page can write is `scale.json`, the real size measured in the viewer, in the folder of the run whose file was
+//! opened (`keep_scale`).
 use serde_json::json;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::Duration;
 
 pub const EDITOR: &str = "https://superspl.at/editor";
 
 const PAGE: &[u8] = include_bytes!("../viewer/index.html");
 /// what the page loads, under /<token>/page/
-const ASSETS: [(&str, &str, &[u8]); 4] = [
+const ASSETS: [(&str, &str, &[u8]); 6] = [
     ("viewer.js", "text/javascript; charset=utf-8", include_bytes!("../viewer/viewer.js")),
+    ("walk.js", "text/javascript; charset=utf-8", include_bytes!("../viewer/walk.js")),
+    ("scale.js", "text/javascript; charset=utf-8", include_bytes!("../viewer/scale.js")),
     ("viewer.css", "text/css; charset=utf-8", include_bytes!("../viewer/viewer.css")),
     ("playcanvas.mjs", "text/javascript; charset=utf-8", include_bytes!("../../../vendor/playcanvas/playcanvas.min.mjs")),
     ("LICENSE.txt", "text/plain; charset=utf-8", include_bytes!("../../../vendor/playcanvas/LICENSE")),
@@ -53,6 +59,8 @@ struct Server {
     /// for the links given to SuperSplat
     supersplat: String,
     chosen: Mutex<Chosen>,
+    /// one scale.json is written at a time
+    writing: Mutex<()>,
 }
 
 impl Server {
@@ -73,7 +81,7 @@ fn server() -> Result<&'static Server, String> {
     S.get_or_init(|| {
         let l = TcpListener::bind("127.0.0.1:0").map_err(|e| format!("cannot serve the file: {e}"))?;
         let port = l.local_addr().map_err(|e| e.to_string())?.port();
-        let srv = Arc::new(Server { port, token: token()?, supersplat: token()?, chosen: Mutex::default() });
+        let srv = Arc::new(Server { port, token: token()?, supersplat: token()?, chosen: Mutex::default(), writing: Mutex::default() });
         let all = srv.clone();
         std::thread::spawn(move || {
             for s in l.incoming().flatten() {
@@ -110,16 +118,17 @@ fn serve(mut s: TcpStream, srv: &Server) -> std::io::Result<()> {
     let mut r = BufReader::new(s.try_clone()?);
     let mut first = String::new();
     r.read_line(&mut first)?;
-    let mut hosts = vec![];
+    let mut headers = vec![];
     loop {
         let mut h = String::new();
         if r.read_line(&mut h)? == 0 || h == "\r\n" || h == "\n" {
             break;
         }
-        hosts.extend(h.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case("host")).map(|(_, v)| v.trim().to_string()));
+        headers.extend(h.split_once(':').map(|(k, v)| (k.to_ascii_lowercase(), v.trim().to_string())));
     }
+    let all = |name: &str| headers.iter().filter(|(k, _)| k == name).map(|(_, v)| v.as_str()).collect::<Vec<_>>();
     // a web page can give its own name this computer's address (DNS rebinding); the browser then still sends that name
-    if hosts != [format!("127.0.0.1:{}", srv.port)] {
+    if all("host") != [format!("127.0.0.1:{}", srv.port)] {
         return head(&mut s, "403 Forbidden", PRIVATE, "text/plain", 0);
     }
     let mut it = first.split_whitespace();
@@ -140,6 +149,37 @@ fn serve(mut s: TcpStream, srv: &Server) -> std::io::Result<()> {
                 Some(files) => reply(&mut s, method, PRIVATE, "application/json", scene(&files, &srv.token).as_bytes()),
                 None => missing(&mut s),
             }
+        }
+        // the only thing a page can write
+        [t, "view", n, "scale.json"] if t == srv.token && matches!(method, "PUT" | "DELETE") => {
+            let first = n.parse::<usize>().ok().and_then(|n| {
+                let c = srv.chosen();
+                Some(c.files[*c.views.get(n)?.first()?].clone())
+            });
+            let ours = all("origin") == [format!("http://127.0.0.1:{}", srv.port)];
+            let long = match all("content-length")[..] {
+                [n] => n.parse::<u64>().ok(),
+                _ => None,
+            };
+            let status = match (first.as_deref().and_then(run_of), long) {
+                _ if !ours => "403 Forbidden",
+                (None, _) => "404 Not Found",
+                (Some(run), _) if method == "DELETE" => keep_scale(srv, run, None),
+                _ if all("content-type") != ["application/json"] => "415 Unsupported Media Type",
+                (_, None) => "411 Length Required",
+                (_, Some(n)) if n > MOST => "413 Content Too Large",
+                (Some(run), Some(n)) => {
+                    s.set_read_timeout(Some(Duration::from_secs(10)))?;
+                    let mut body = vec![0; n as usize];
+                    r.read_exact(&mut body)?;
+                    keep_scale(srv, run, Some(&body))
+                }
+            };
+            head(&mut s, status, PRIVATE, "text/plain", 0)?;
+            // closing with something unread would take the answer away from the page
+            s.shutdown(Shutdown::Write)?;
+            s.set_read_timeout(Some(Duration::from_secs(1)))?;
+            std::io::copy(&mut r.take(1 << 20), &mut std::io::sink()).map(|_| ())
         }
         [t, "page", name] if t == srv.token && look => match ASSETS.iter().find(|a| a.0 == name) {
             Some((_, kind, body)) => reply(&mut s, method, PRIVATE, kind, body),
@@ -169,6 +209,56 @@ fn serve(mut s: TcpStream, srv: &Server) -> std::io::Result<()> {
         }
         _ => missing(&mut s),
     }
+}
+
+/// the largest scale.json taken, in bytes
+const MOST: u64 = 64 * 1024;
+
+/// Writes (or without a body removes) the scale.json of a run. Gives the status for the page.
+fn keep_scale(srv: &Server, run: &Path, body: Option<&[u8]>) -> &'static str {
+    let at = run.join("scale.json");
+    let _one = srv.writing.lock().unwrap();
+    let done = match body.map(|b| serde_json::from_slice(b).ok().as_ref().and_then(real_size)) {
+        Some(None) => return "400 Bad Request",
+        Some(Some(v)) => replace(&at, &format!("{v:#}\n")),
+        None => std::fs::remove_file(&at).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }),
+    };
+    match done {
+        Ok(()) => "204 No Content",
+        Err(_) => "500 Internal Server Error",
+    }
+}
+
+/// Puts a file in place whole or not at all, by way of a new file beside it that nobody can have prepared.
+fn replace(at: &Path, text: &str) -> std::io::Result<()> {
+    let new = at.with_file_name(format!(".scale.json.{}", token().map_err(std::io::Error::other)?));
+    let mut f = std::fs::File::create_new(&new)?;
+    let done = f.write_all(text.as_bytes()).and_then(|()| f.sync_all());
+    drop(f);
+    done.and_then(|()| std::fs::rename(&new, at)).inspect_err(|_| {
+        let _ = std::fs::remove_file(&new);
+    })
+}
+
+/// A scale.json made anew from what is right in `v`, or None: metres per unit of the run's reconstruction, and the known lengths
+/// it was worked out from, with their ends in the frame of its .ply.
+fn real_size(v: &serde_json::Value) -> Option<serde_json::Value> {
+    let above = |v: &serde_json::Value| v.as_f64().filter(|x| x.is_finite() && *x > 0.0);
+    let point = |v: &serde_json::Value| {
+        let p: Vec<f64> = v.as_array()?.iter().map(|x| x.as_f64().filter(|x| x.is_finite())).collect::<Option<_>>()?;
+        <[f64; 3]>::try_from(p).ok()
+    };
+    let length = |l: &serde_json::Value| {
+        let (a, b) = (point(&l["a"])?, point(&l["b"])?);
+        (a != b).then_some(json!({ "a": a, "b": b, "metres": above(&l["metres"])? }))
+    };
+    let off = match v.get("uncertainty_pct")? {
+        serde_json::Value::Null => None,
+        x => Some(x.as_f64().filter(|x| x.is_finite() && *x >= 0.0)?),
+    };
+    let lengths = v["lengths"].as_array()?.iter().map(length).collect::<Option<Vec<_>>>()?;
+    (v["schema"] == 1 && v["source"] == "manual").then_some(())?;
+    Some(json!({ "schema": 1, "metres_per_unit": above(&v["metres_per_unit"])?, "source": "manual", "uncertainty_pct": off, "lengths": lengths }))
 }
 
 /// What the viewer makes of a file, by its ending.
@@ -236,8 +326,9 @@ fn view_url(files: &[PathBuf]) -> Result<String, String> {
     Ok(format!("http://127.0.0.1:{}/{}/view/{n}/", srv.port, srv.token))
 }
 
-/// scene.json of a page with these files (and their numbers): what to list, how large to show each, where to start. Nothing
-/// here fails: what cannot be read is left out, and the page says which file it cannot load.
+/// scene.json of a page with these files (and their numbers): what to list, how large to show each, where to start, how large
+/// a unit of the reconstruction is shown (that of the first file's run) and what is known of its real size. Nothing here fails:
+/// what cannot be read is left out, and the page says which file it cannot load, or that there is a scale.json it cannot read.
 fn scene(numbered: &[(usize, PathBuf)], token: &str) -> String {
     let files: Vec<&PathBuf> = numbered.iter().map(|(_, f)| f).collect();
     // everything is shown at the size of the mesh, or without one of the first file
@@ -266,7 +357,15 @@ fn scene(numbered: &[(usize, PathBuf)], token: &str) -> String {
             })
         })
         .collect();
-    json!({ "files": list, "scale": shown / at, "cameras": seen_from }).to_string()
+    let run = run_of(files[0]);
+    let at_run = run.map(|r| r.join("scale.json"));
+    let kept = at_run.as_deref().and_then(|p| real_size(&read_json(p)));
+    let damaged = kept.is_none() && at_run.is_some_and(|p| p.symlink_metadata().is_ok());
+    json!({
+        "files": list, "scale": shown / at, "cameras": seen_from, "unit": shown / unit(files[0], 0),
+        "run": run.is_some(), "real": kept, "damaged": damaged,
+    })
+    .to_string()
 }
 
 /// The folder and run.json of the run that made `file`.
@@ -303,12 +402,21 @@ const FAR: u32 = 8;
 /// How much larger `file` is than the trained splat it comes from: a mesh may have been scaled to the real size, and the .sog
 /// made with it. What is converted from a file is as large as that file, times the scale of its own mesh.
 fn size(file: &Path, depth: u32) -> f64 {
-    let own = match kind(file) {
+    own_scale(file) * unit(file, depth)
+}
+
+/// How large a unit of the run that made `file` is, in the same measure: its .ply has this size, whatever its mesh was scaled by.
+fn unit(file: &Path, depth: u32) -> f64 {
+    source(file).filter(|_| depth < FAR).map_or(1.0, |s| size(&s, depth + 1))
+}
+
+/// How much larger `file` is than the .ply of its run.
+fn own_scale(file: &Path) -> f64 {
+    match kind(file) {
         Some("glb") => mesh_scale(&file.with_file_name("mesh.json")),
         Some("sog") => run_of(file).map_or(1.0, |run| sog_scale(file, run)),
         _ => 1.0,
-    };
-    own * source(file).filter(|_| depth < FAR).map_or(1.0, |s| size(&s, depth + 1))
+    }
 }
 
 /// The scale a run gave its .sog: that of its mesh, if it made one.
@@ -524,6 +632,7 @@ mod tests {
         let col = |k: &str| list.iter().map(|f| f[k].clone()).collect::<Vec<_>>();
         assert_eq!(col("kind"), ["ply", "sog", "glb"]);
         assert_eq!(col("scale"), [2.5, 1.0, 1.0], "only the .ply still needs the scale of the mesh");
+        assert_eq!((&scene["unit"], &scene["run"], &scene["real"]), (&json!(2.5), &json!(false), &json!(null)));
         assert_eq!(scene["cameras"], json!([]), "not from a run");
         let host = tok.rsplit_once('/').unwrap().0;
         for (f, kind) in list.iter().zip(["application/octet-stream", "application/octet-stream", "model/gltf-binary"]) {
@@ -694,19 +803,20 @@ mod tests {
 
         // files shown together, and what each is scaled by; the last is for the cameras of run a
         for (files, want) in [
-            (vec!["a/train/splat.ply", "a/mesh/mesh.glb", "a/sog/splat.sog"], vec![5.0, 1.0, 1.0, 5.0]),
-            (vec!["ply/mesh/mesh.glb", "a/train/splat.ply", "ply/sog/splat.sog"], vec![1.0, 3.0, 1.0, 3.0]),
-            (vec!["alone/sog/splat.sog", "a/train/splat.ply"], vec![1.0, 1.0, 1.0]),
-            (vec!["sog/splat/splat.ply", "a/sog/splat.sog"], vec![1.0, 1.0, 5.0]),
-            (vec!["sog/splat/splat.ply", "a/sog/splat.sog", "sog/mesh/mesh.glb"], vec![2.0, 2.0, 1.0, 10.0]),
-            (vec!["glb/splat/splat.ply", "a/mesh/mesh.glb"], vec![1.0, 1.0, 5.0]),
-            (vec!["again/mesh/mesh.glb", "glb/splat/splat.ply"], vec![1.0, 0.5, 2.5]),
+            // the last but one: how large a unit of the run of the first file is shown
+            (vec!["a/train/splat.ply", "a/mesh/mesh.glb", "a/sog/splat.sog"], vec![5.0, 1.0, 1.0, 5.0, 5.0]),
+            (vec!["ply/mesh/mesh.glb", "a/train/splat.ply", "ply/sog/splat.sog"], vec![1.0, 3.0, 1.0, 3.0, 3.0]),
+            (vec!["alone/sog/splat.sog", "a/train/splat.ply"], vec![1.0, 1.0, 1.0, 1.0]),
+            (vec!["sog/splat/splat.ply", "a/sog/splat.sog"], vec![1.0, 1.0, 1.0, 5.0]),
+            (vec!["sog/splat/splat.ply", "a/sog/splat.sog", "sog/mesh/mesh.glb"], vec![2.0, 2.0, 1.0, 2.0, 10.0]),
+            (vec!["glb/splat/splat.ply", "a/mesh/mesh.glb"], vec![1.0, 1.0, 1.0, 5.0]),
+            (vec!["again/mesh/mesh.glb", "glb/splat/splat.ply"], vec![1.0, 0.5, 0.5, 2.5]),
         ] {
             let url = view_url(&files.iter().map(|f| at(f)).collect::<Vec<_>>()).unwrap();
             let r = get(&format!("{url}scene.json"), "GET");
             let scene: serde_json::Value = serde_json::from_str(r.split_once("\r\n\r\n").unwrap().1).unwrap();
             let list = scene["files"].as_array().unwrap();
-            let got: Vec<f64> = list.iter().map(|f| &f["scale"]).chain([&scene["scale"]]).map(|x| x.as_f64().unwrap()).collect();
+            let got: Vec<f64> = list.iter().map(|f| &f["scale"]).chain([&scene["unit"], &scene["scale"]]).map(|x| x.as_f64().unwrap()).collect();
             assert!(got.len() == want.len() && got.iter().zip(&want).all(|(a, b)| (a - b).abs() < 1e-9), "{files:?}: {got:?}, not {want:?}");
             assert_eq!(scene["cameras"].as_array().unwrap().len(), 1, "{files:?}: the cameras of run a");
             assert_eq!(list[0]["name"], if files[1].starts_with("a/") && files[0].starts_with("a/") { files[0].split_once('/').unwrap().1 } else { files[0] });
@@ -719,6 +829,196 @@ mod tests {
         let (c, size) = cameras(&at("sog/splat/splat.ply"), 0);
         assert_eq!((c.len(), size), (2, 5.0), "they stand in the scene of the source");
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// a run with a splat and a mesh that is larger than it
+    fn small_run(name: &str) -> PathBuf {
+        let run = std::env::temp_dir().join(format!("loom-viewer-{name}-test-{}", std::process::id()));
+        for (f, text) in [("run.json", "{}"), ("train/splat.ply", "x"), ("mesh/mesh.glb", "x"), ("mesh/mesh.json", r#"{"splat_to_mesh": {"scale": 2.5}}"#)] {
+            std::fs::create_dir_all(run.join(f).parent().unwrap()).unwrap();
+            std::fs::write(run.join(f), text).unwrap();
+        }
+        run
+    }
+
+    fn scene_of(view: &str) -> serde_json::Value {
+        serde_json::from_str(get(&format!("{view}scene.json"), "GET").split_once("\r\n\r\n").unwrap().1).unwrap()
+    }
+
+    const GOOD: &str = r#"{"schema":1,"metres_per_unit":2.5,"source":"manual","uncertainty_pct":null,"lengths":[{"a":[0,0,1],"b":[2,0,1],"metres":5}]}"#;
+
+    /// A request with a body; `headers` come after Host.
+    fn send(url: &str, method: &str, headers: &str, body: &[u8]) -> String {
+        let (host, path) = url.trim_start_matches("http://").split_once('/').unwrap();
+        let mut c = TcpStream::connect(host).unwrap();
+        write!(c, "{method} /{path} HTTP/1.1\r\nHost: {host}\r\n{headers}\r\n").unwrap();
+        c.write_all(body).unwrap();
+        c.shutdown(Shutdown::Write).unwrap();
+        let mut out = String::new();
+        c.read_to_string(&mut out).unwrap();
+        out
+    }
+
+    #[test]
+    fn the_scale_is_kept_with_the_run() {
+        let run = small_run("scale");
+        let (splat, mesh, at) = (run.join("train/splat.ply"), run.join("mesh/mesh.glb"), run.join("scale.json"));
+        let view = view_url(&[splat.clone(), mesh.clone()]).unwrap();
+        let own = format!("Origin: {}\r\nContent-Type: application/json\r\n", view.split_at(view[7..].find('/').unwrap() + 7).0);
+        let put = |view: &str, body: &str| send(&format!("{view}scale.json"), "PUT", &format!("{own}Content-Length: {}\r\n", body.len()), body.as_bytes());
+        let scene = scene_of(&view);
+        assert_eq!((&scene["unit"], &scene["run"], &scene["real"]), (&json!(2.5), &json!(true), &json!(null)));
+
+        let r = put(&view, &GOOD.replace("\"schema\"", "\"more\":\"<b>\",\"schema\""));
+        assert!(r.starts_with("HTTP/1.1 204") && !r.contains("Access-Control"), "{r}");
+        let want = json!({"schema": 1, "metres_per_unit": 2.5, "source": "manual", "uncertainty_pct": null,
+            "lengths": [{"a": [0.0, 0.0, 1.0], "b": [2.0, 0.0, 1.0], "metres": 5.0}]});
+        assert_eq!(read_json(&at), want, "only what is known is written");
+        assert_eq!(scene_of(&view)["real"], want);
+        // the same for a page that shows the mesh first: the unit is that of the .ply, whatever the mesh was scaled by
+        let other = view_url(&[mesh, splat]).unwrap();
+        assert_eq!((&scene_of(&other)["unit"], &scene_of(&other)["real"]), (&json!(2.5), &want));
+        assert!(put(&other, &GOOD.replace("null", "1.5").replace("2.5", "3")).starts_with("HTTP/1.1 204"));
+        assert_eq!((&read_json(&at)["metres_per_unit"], &read_json(&at)["uncertainty_pct"]), (&json!(3.0), &json!(1.5)));
+
+        assert_eq!(scene_of(&view)["damaged"], json!(false));
+        std::fs::write(&at, "{}").unwrap();
+        assert_eq!((&scene_of(&view)["real"], &scene_of(&view)["damaged"]), (&json!(null), &json!(true)), "the page says so");
+        assert!(put(&view, GOOD).starts_with("HTTP/1.1 204"), "and may replace it");
+        assert_eq!((&scene_of(&view)["real"], &scene_of(&view)["damaged"]), (&want, &json!(false)));
+        // links prepared in the folder are not followed, and a failed write leaves nothing behind
+        #[cfg(unix)]
+        {
+            let other = run.join("train/other");
+            std::fs::write(&other, "mine").unwrap();
+            std::fs::remove_file(&at).unwrap();
+            for link in ["scale.json", "scale.json.tmp"] {
+                std::os::unix::fs::symlink(&other, run.join(link)).unwrap();
+            }
+            assert!(put(&view, GOOD).starts_with("HTTP/1.1 204"));
+            assert_eq!((read_json(&at), std::fs::read_to_string(&other).unwrap()), (want.clone(), "mine".into()));
+            assert!(at.symlink_metadata().unwrap().is_file());
+            std::fs::remove_file(run.join("scale.json.tmp")).unwrap();
+        }
+        std::fs::remove_file(&at).unwrap();
+        std::fs::create_dir(&at).unwrap();
+        assert!(put(&view, GOOD).starts_with("HTTP/1.1 500"));
+        std::fs::remove_dir(&at).unwrap();
+        assert_eq!(std::fs::read_dir(&run).unwrap().count(), 3, "nothing is left behind");
+        assert!(put(&view, GOOD).starts_with("HTTP/1.1 204"));
+        for _ in 0..2 {
+            assert!(send(&format!("{view}scale.json"), "DELETE", &own, b"").starts_with("HTTP/1.1 204"), "also when it is gone");
+            assert!(!at.exists());
+        }
+        assert_eq!(std::fs::read_dir(&run).unwrap().count(), 3, "nothing is left behind");
+        std::fs::remove_dir_all(&run).unwrap();
+    }
+
+    #[test]
+    fn other_writes_are_refused() {
+        let run = small_run("refused");
+        let (splat, at) = (run.join("train/splat.ply"), run.join("scale.json"));
+        let view = view_url(std::slice::from_ref(&splat)).unwrap();
+        serve_url(&splat).unwrap();
+        let srv = server().unwrap();
+        let (base, n) = (format!("http://127.0.0.1:{}", srv.port), view.trim_end_matches('/').rsplit('/').next().unwrap());
+        let (url, origin) = (format!("{view}scale.json"), format!("Origin: {base}\r\n"));
+        let json = "Content-Type: application/json\r\n";
+        let long = format!("Content-Length: {}\r\n", GOOD.len());
+        let kept = "kept as it was";
+        std::fs::write(&at, kept).unwrap();
+        let refused = |r: String, status: &str, what: &str| {
+            assert!(r.starts_with(&format!("HTTP/1.1 {status}")) && !r.contains("Access-Control"), "{what}: {r}");
+            assert_eq!(std::fs::read_to_string(&at).unwrap(), kept, "{what}");
+        };
+
+        // from another page, or from nobody knows where
+        for from in [
+            String::new(),
+            "Origin: null\r\n".into(),
+            "Origin: https://superspl.at\r\n".into(),
+            format!("Origin: http://localhost:{}\r\n", srv.port),
+            format!("Origin: {base}.evil.example\r\n"),
+            format!("{origin}Origin: https://evil.example\r\n"),
+        ] {
+            refused(send(&url, "PUT", &format!("{from}{json}{long}"), GOOD.as_bytes()), "403", &from);
+            refused(send(&url, "DELETE", &from, b""), "403", &from);
+        }
+        for host in ["evil.example".to_string(), format!("localhost:{}", srv.port)] {
+            refused(ask(&url, "PUT", &format!("Host: {host}\r\n{origin}{json}{long}")), "403", &host);
+        }
+        // with another token, for another page, under another name, in another way
+        let all = format!("{origin}{json}{long}");
+        let (own, link) = (&srv.token, &srv.supersplat);
+        for to in [
+            format!("{link}/view/{n}/scale.json"),
+            format!("{}/view/{n}/scale.json", "0".repeat(32)),
+            format!("{own}/view/9999/scale.json"),
+            format!("{own}/view/x/scale.json"),
+            format!("{own}/view/{n}/run.json"),
+            format!("{own}/view/{n}/../scale.json"),
+            format!("{own}/view/{n}/scene.json"),
+            format!("{own}/view/{n}/"),
+            format!("{own}/page/viewer.js"),
+            format!("{own}/{}/splat.ply", srv.chosen().files.iter().position(|f| *f == splat).unwrap()),
+        ] {
+            refused(send(&format!("{base}/{to}"), "PUT", &all, b""), "404", &to); // answered before a body is looked at
+            refused(send(&format!("{base}/{to}"), "DELETE", &all, b""), "404", &to);
+        }
+        // the name does not matter for a file opened in SuperSplat, but nothing is written there either
+        for method in ["PUT", "DELETE"] {
+            assert!(send(&format!("{base}/{link}/0/scale.json"), method, &all, b"").starts_with("HTTP/1.1 404"));
+        }
+        for method in ["POST", "PATCH", "OPTIONS", "GET", "put"] {
+            refused(send(&url, method, &all, b""), "404", method);
+        }
+        // too much, of unknown length or kind
+        refused(send(&url, "PUT", &format!("{origin}{json}Content-Length: {}\r\n", MOST + 1), &vec![b' '; MOST as usize + 1]), "413", "large");
+        for bad in ["", "Content-Length: -1\r\n", "Transfer-Encoding: chunked\r\n", "Content-Length: 5\r\nContent-Length: 6\r\n"] {
+            refused(send(&url, "PUT", &format!("{origin}{json}{bad}"), GOOD.as_bytes()), "411", bad);
+        }
+        for bad in ["", "Content-Type: text/plain\r\n"] {
+            refused(send(&url, "PUT", &format!("{origin}{bad}{long}"), GOOD.as_bytes()), "415", bad);
+        }
+        let short = send(&url, "PUT", &format!("{origin}{json}Content-Length: {}\r\n", GOOD.len() + 1), GOOD.as_bytes());
+        assert!(short.is_empty() && std::fs::read_to_string(&at).unwrap() == kept, "cut off: {short}");
+        // wrong content
+        for (a, b) in [
+            ("{", "["),
+            ("2.5", "0"),
+            ("2.5", "-1"),
+            ("2.5", "1e999"),
+            ("2.5", "NaN"),
+            ("2.5", "\"2.5\""),
+            ("2.5", "null"),
+            (":1,", ":2,"),
+            ("manual", "gps"),
+            ("null", "-1"),
+            ("null", "\"x\""),
+            ("\"uncertainty_pct\":null,", ""),
+            ("[0,0,1]", "[0,0]"),
+            ("[0,0,1]", "[0,0,null]"),
+            ("[0,0,1]", "[2,0,1]"),
+            ("\"metres\":5", "\"metres\":0"),
+            ("\"metres\":5", "\"m\":5"),
+            ("\"lengths\":[", "\"lengths\":[1,"),
+            ("\"lengths\"", "\"length\""),
+        ] {
+            assert!(GOOD.contains(a), "{a}");
+            let body = GOOD.replacen(a, b, 1);
+            refused(send(&url, "PUT", &format!("{origin}{json}Content-Length: {}\r\n", body.len()), body.as_bytes()), "400", &body);
+        }
+        std::fs::remove_dir_all(&run).unwrap();
+
+        // a file of no run: there is no place to keep it
+        let dir = std::env::temp_dir().join(format!("loom-viewer-loose-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("splat.ply"), "x").unwrap();
+        let view = view_url(&[dir.join("splat.ply")]).unwrap();
+        assert_eq!(scene_of(&view)["run"], json!(false));
+        assert!(send(&format!("{view}scale.json"), "PUT", &all, GOOD.as_bytes()).starts_with("HTTP/1.1 404"));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

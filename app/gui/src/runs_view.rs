@@ -51,12 +51,16 @@ struct Made {
     mb: f64,
 }
 
-/// What the viewer gets for `m`: the file itself first, then what it was converted from, then its counterpart in the same run,
-/// so the page can show them together. The counterpart of a splat is the mesh, of a mesh the small .sog or else the last .ply.
-fn with_counterpart(m: &Made, all: &[Made]) -> Vec<PathBuf> {
-    let last = |kind: &str| all.iter().rfind(|o| o.kind == kind);
-    let other = if m.kind == "mesh_glb" { last("splat_sog").or_else(|| last("splat_ply")) } else { last("mesh_glb") };
-    std::iter::once(m.path.clone()).chain(crate::viewer::source(&m.path)).chain(other.map(|o| o.path.clone())).collect()
+/// What the viewer gets for `m`: the file itself first, then what it was converted from, then the other splats and meshes of
+/// the same run, so the page can show them together and one can walk on each mesh. Only the first is loaded at once.
+fn with_others(m: &Made, all: &[Made]) -> Vec<PathBuf> {
+    let mut files = vec![m.path.clone()];
+    for p in crate::viewer::source(&m.path).into_iter().chain(all.iter().map(|o| o.path.clone())) {
+        if !files.contains(&p) {
+            files.push(p);
+        }
+    }
+    files
 }
 
 impl Default for RunsView {
@@ -844,10 +848,10 @@ impl RunsView {
                     ui.label(RichText::new(format!("{}  ({:.0} MB)", rel(&sh.root, p), m.mb)).monospace().weak());
                     if ui
                         .button("Open in viewer")
-                        .on_hover_text("Shows this file in your browser with the app's own viewer. Works without internet; nothing leaves this computer. The page can also show the mesh or splat of the same run with it, and the file it was converted from.")
+                        .on_hover_text("Shows this file in your browser with the app's own viewer. Works without internet; nothing leaves this computer. The page also lists the other splats and meshes of the run and the file it was converted from. With a mesh you can walk around in the scene.")
                         .clicked()
                     {
-                        match crate::viewer::open_viewer(&with_counterpart(m, &results)) {
+                        match crate::viewer::open_viewer(&with_others(m, &results)) {
                             Ok(()) => sh.note(format!("opening {} in your browser", rel(&sh.root, p))),
                             Err(e) => sh.error(e),
                         }
